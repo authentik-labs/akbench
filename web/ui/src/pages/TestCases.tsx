@@ -16,7 +16,13 @@ import { QueryErrors } from "../components/QueryErrors";
 import { RestartsWarning } from "../components/Restarts";
 import { Rollout } from "../components/Rollout";
 import { Badge, ConditionList, StatusBadge } from "../components/Status";
-import { buildTargetRows, burnStatus, TargetMatrix } from "../components/Targets";
+import {
+    buildTargetRows,
+    burnStatus,
+    TARGET_DETAIL_METRICS,
+    TARGET_HEADLINE_METRICS,
+    TargetTable,
+} from "../components/Targets";
 import { toast } from "../components/Toast";
 import { TraceBreakdownSection } from "../components/TraceBreakdown";
 import {
@@ -1029,33 +1035,47 @@ function TestCaseLeafView({ testCase }: { testCase: ReturnType<typeof useResourc
                         This test case has no target deployments - edit it to pick at least one.
                     </Empty>
                 ) : (
-                    <TargetMatrix
-                        rows={rows}
-                        metrics={summary.data?.metrics ?? []}
-                        loading={summary.loading && !summary.data}
-                        baseline={baseline}
-                        onBaseline={(target) => void saveBaseline(target)}
-                        actions={(row) => {
-                            const cluster =
-                                tc?.spec.runnerClusterRef?.name ??
-                                row.deployment?.spec.clusterRef?.name;
-                            return (
-                                row.burnWorkload &&
-                                tc?.metadata.namespace && (
-                                    <Link
-                                        className="button small"
-                                        to={shellLinkForCluster(
-                                            cluster,
-                                            `kubectl logs -n ${tc.metadata.namespace} deploy/${row.burnWorkload} -f --tail=200`,
-                                            tc.metadata.namespace,
-                                        )}
-                                    >
-                                        k6 logs
-                                    </Link>
-                                )
-                            );
-                        }}
-                    />
+                    <>
+                        <TargetTable
+                            rows={rows}
+                            metrics={summary.data?.metrics ?? []}
+                            metricKeys={TARGET_HEADLINE_METRICS}
+                            loading={summary.loading && !summary.data}
+                            baseline={baseline}
+                            onBaseline={(target) => void saveBaseline(target)}
+                            actions={(row) => {
+                                const cluster =
+                                    tc?.spec.runnerClusterRef?.name ??
+                                    row.deployment?.spec.clusterRef?.name;
+                                return (
+                                    row.burnWorkload &&
+                                    tc?.metadata.namespace && (
+                                        <Link
+                                            className="button small"
+                                            to={shellLinkForCluster(
+                                                cluster,
+                                                `kubectl logs -n ${tc.metadata.namespace} deploy/${row.burnWorkload} -f --tail=200`,
+                                                tc.metadata.namespace,
+                                            )}
+                                        >
+                                            k6 logs
+                                        </Link>
+                                    )
+                                );
+                            }}
+                        />
+                        <details>
+                            <summary>CPU per transaction and errors</summary>
+                            <TargetTable
+                                rows={rows}
+                                metrics={summary.data?.metrics ?? []}
+                                metricKeys={TARGET_DETAIL_METRICS}
+                                loading={summary.loading && !summary.data}
+                                baseline={baseline}
+                                compact
+                            />
+                        </details>
+                    </>
                 )}
 
                 {profile === "Quick" && (
