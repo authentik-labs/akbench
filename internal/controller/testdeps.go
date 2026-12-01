@@ -145,7 +145,7 @@ func serviceHost(name, namespace string) string {
 // not here - controller-gen's RBAC generator only picks up markers attached
 // to a Reconcile method, confirmed by testing: the identical marker on this
 // helper was silently dropped from the generated ClusterRole.
-func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.Client, remote bool, tc *benchv1alpha1.TestCase, deploymentName string, topo *benchv1alpha1.AuthentikDeployment, spec *benchv1alpha1.TestCaseTemplateSpec, host string, port int32) (render.DependencyEndpoints, error) {
+func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.Client, remote bool, tc *benchv1alpha1.TestCase, deploymentName string, topo *benchv1alpha1.AuthentikDeployment, spec *benchv1alpha1.TestCaseTemplateSpec, host string, port int32, nodeSelector map[string]string, tolerations []corev1.Toleration) (render.DependencyEndpoints, error) {
 	if len(spec.Dependencies) == 0 {
 		return render.DependencyEndpoints{}, nil
 	}
@@ -232,6 +232,12 @@ func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.C
 		return render.DependencyEndpoints{}, err
 	}
 	for _, obj := range objs {
+		// Same k6-pool placement as the k6 runner they serve: the pool nodes
+		// are tainted, and the authentik pool is what's being measured.
+		if d, ok := obj.(*appsv1.Deployment); ok {
+			d.Spec.Template.Spec.NodeSelector = nodeSelector
+			d.Spec.Template.Spec.Tolerations = tolerations
+		}
 		if !remote {
 			if err := controllerutil.SetControllerReference(tc, obj, r.Scheme); err != nil {
 				return render.DependencyEndpoints{}, err
