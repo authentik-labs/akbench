@@ -39,7 +39,9 @@ const mcpInstructions = `Read-only access to authentik-bench load-test analytics
 
 Concepts: an AuthentikDeployment is one authentik install under test (its "target" in metrics). A TestCase is a k6 load test against one or more deployments; its object name is the k6 "testid" every metric is labeled with. Quick TestCases execute as individual TestRuns (one per target); Burn TestCases run continuously, so their only history is in Prometheus.
 
-Typical flow: list_test_cases (or list_test_runs) to find testids and when they ran, then compare_tests for a summary table (compare_runs to compare individual TestRuns, e.g. before and after a change), get_metric_series / get_resource_usage for time series over a run's window (use the TestRun's status start/completion times as start/end), get_trace_breakdown / get_profile_breakdown to explain where time goes, and get_log_breakdown for what authentik logs warnings and errors about. For anything else in a workload cluster's Grafana (raw LogQL/TraceQL, dashboards, alert rules), use the grafana_* tools, which take the cluster to query. Durations are in seconds, ratios are 0-1.`
+Typical flow: list_test_cases (or list_test_runs) to find testids and when they ran, then compare_tests for a summary table (compare_runs to compare individual TestRuns, e.g. before and after a change), get_metric_series / get_resource_usage for time series over a run's window (use the TestRun's status start/completion times as start/end), get_trace_breakdown / get_profile_breakdown to explain where time goes, and get_log_breakdown for what authentik logs warnings and errors about. For anything else in a workload cluster's Grafana (raw LogQL/TraceQL, dashboards, alert rules), use the grafana_* tools, which take the cluster to query. Durations are in seconds, ratios are 0-1.
+
+Skills with step-by-step workflows (comparing builds, investigating failures, explaining anomalies) are at skill://akbench-compare/SKILL.md, skill://akbench-investigate-failure/SKILL.md and skill://akbench-explain-anomaly/SKILL.md; read one with resources/read before starting that kind of analysis.`
 
 // paramTestIDs/paramStart/paramEnd are the query parameters the metrics
 // endpoints share; paramTestID is the breakdown endpoints' single testid.
@@ -246,6 +248,9 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "authentik-bench", Version: Version},
 		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: mcpCapabilities()})
 	addChartResource(server)
+	if err := addSkills(server); err != nil {
+		panic(err) // the embedded skills are broken: a build-time mistake
+	}
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	listObjects := func(path string) mcp.ToolHandlerFor[struct{}, any] {
@@ -412,10 +417,12 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 	return server
 }
 
-// mcpCapabilities advertises the MCP Apps extension (mcp_apps.go).
+// mcpCapabilities advertises the MCP Apps (mcp_apps.go) and Skills
+// (mcp_skills.go) extensions.
 func mcpCapabilities() *mcp.ServerCapabilities {
 	caps := &mcp.ServerCapabilities{}
 	caps.AddExtension(mcpAppExtension, map[string]any{"mimeTypes": []string{mcpAppMIMEType}})
+	caps.AddExtension(mcpSkillsExtension, map[string]any{})
 	return caps
 }
 

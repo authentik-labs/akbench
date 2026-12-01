@@ -20,6 +20,25 @@ time. That view's metric picker calls `compare_runs` again. The view is
 self-contained page with no external origins, so it works under the host's
 default CSP. Hosts without MCP Apps get the same JSON text as before.
 
+It also serves [Agent Skills](https://modelcontextprotocol.io/extensions/skills/overview)
+(`io.modelcontextprotocol/skills`): step-by-step workflows for using these
+tools, distilled from real investigations.
+
+| Skill | For |
+|---|---|
+| `akbench-compare` | Did a PR, build or deployment get faster or slower, and why |
+| `akbench-investigate-failure` | Failed runs, stuck deployments, full Postgres disks, firing alerts |
+| `akbench-explain-anomaly` | Why a metric spiked, dropped or drifted during a test |
+
+Each skill lives in [`internal/api/skills/<name>/`](../internal/api/skills).
+Files in `skills/shared/` (the metrics and query cheat sheet in
+`references/metrics.md`) are copied into every skill. `skills/list` and
+`skills/get` return each skill's frontmatter and a sha256 manifest. The files
+themselves are read with `resources/read` at `skill://<name>/<path>`. The
+server instructions name the skill URIs, so clients without the extension can
+still read them as plain resources. To add a skill, add a directory whose
+`SKILL.md` frontmatter `name` matches the directory name.
+
 Each workload cluster also runs the official
 [mcp-grafana](https://github.com/grafana/mcp-grafana) server next to its
 Grafana (`grafana-mcp` in `bench-system`, NodePort 30913, `--disable-write`).

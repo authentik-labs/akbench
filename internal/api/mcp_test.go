@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -18,11 +20,14 @@ import (
 )
 
 // connectMCP serves s over HTTP and returns an MCP client session for it.
-func connectMCP(t *testing.T, s *Server) *mcp.ClientSession {
+func connectMCP(t *testing.T, s *Server, setup ...func(*mcp.Client)) *mcp.ClientSession {
 	t.Helper()
 	srv := httptest.NewServer(s.Router())
 	t.Cleanup(srv.Close)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v0"}, nil)
+	for _, f := range setup {
+		f(client)
+	}
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint:             srv.URL + "/api/v1/mcp",
 		HTTPClient:           &http.Client{Transport: bearerTransport{testToken}},
@@ -275,5 +280,56 @@ func TestMCPCompareRuns(t *testing.T) {
 		return strings.Contains(q, "time=1700000600") && strings.Contains(q, "%5B600s%5D")
 	}) {
 		t.Fatalf("no summary query over the run's window: %v", queries)
+	}
+}
+
+// The skills extension: skills/list manifests match the bytes resources/read
+// serves, and skills/get answers by URI.
+func TestMCPSkills(t *testing.T) {
+	s, _ := newServer(t, Config{})
+	session := connectMCP(t, s, func(c *mcp.Client) {
+		_ = mcp.AddSendingCustomMethod[*mcpSkillsListParams, *mcpSkillsListResult](c, "skills/list")
+		_ = mcp.AddSendingCustomMethod[*mcpSkillsGetParams, *mcpSkillsGetResult](c, "skills/get")
+	})
+	ctx := context.Background()
+
+	if _, ok := session.InitializeResult().Capabilities.Extensions[mcpSkillsExtension]; !ok {
+		t.Fatalf("server doesn't advertise %s", mcpSkillsExtension)
+	}
+	list, err := mcp.CallCustomMethod[*mcpSkillsListParams, *mcpSkillsListResult](ctx, session, "skills/list", &mcpSkillsListParams{})
+	if err != nil {
+		t.Fatalf("skills/list: %v", err)
+	}
+	if list.ResultType != "complete" || len(list.Skills) < 3 {
+		t.Fatalf("unexpected skills/list: %+v", list)
+	}
+	for _, skill := range list.Skills {
+		name := skill.Frontmatter["name"].(string)
+		if skill.URI != "skill://"+name+"/SKILL.md" {
+			t.Errorf("%s: uri %s doesn't match its name", name, skill.URI)
+		}
+		for _, f := range skill.Resources {
+			res, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: f.URI})
+			if err != nil {
+				t.Fatalf("read %s: %v", f.URI, err)
+			}
+			data := []byte(res.Contents[0].Text)
+			sum := sha256.Sum256(data)
+			if len(data) != f.Size || f.Digest != "sha256:"+hex.EncodeToString(sum[:]) {
+				t.Errorf("%s doesn't match its manifest entry", f.URI)
+			}
+		}
+		// Every skill gets the shared reference its SKILL.md points at.
+		if !slices.ContainsFunc(skill.Resources, func(f mcpSkillFile) bool { return f.URI == "skill://"+name+"/references/metrics.md" }) {
+			t.Errorf("%s lacks references/metrics.md", name)
+		}
+	}
+
+	got, err := mcp.CallCustomMethod[*mcpSkillsGetParams, *mcpSkillsGetResult](ctx, session, "skills/get", &mcpSkillsGetParams{URI: list.Skills[0].URI})
+	if err != nil || got.Skill.URI != list.Skills[0].URI {
+		t.Fatalf("skills/get: %+v, %v", got, err)
+	}
+	if _, err := mcp.CallCustomMethod[*mcpSkillsGetParams, *mcpSkillsGetResult](ctx, session, "skills/get", &mcpSkillsGetParams{URI: "skill://nope/SKILL.md"}); err == nil {
+		t.Fatal("skills/get answered an unknown skill")
 	}
 }

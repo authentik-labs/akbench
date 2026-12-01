@@ -18,6 +18,7 @@ internal/render/               Pure functions building every object the operator
 internal/render/manifests/     Embedded assets, incl. the Grafana dashboards
 internal/multicluster/         clusterRef -> client for a workload cluster (wraps CAPI's ClusterCache)
 internal/api/                  HTTP handlers behind cmd/apiserver
+internal/api/skills/           Agent Skills the MCP server serves (docs/mcp.md)
 internal/appliance/            Appliance bootstrap logic and its embedded stack template
 internal/incus/, grafana/      Incus provider helpers; TestRun Grafana annotations
 k6/scripts/*.ts                Built-in k6 scripts, embedded and seeded as TestCaseTemplates
