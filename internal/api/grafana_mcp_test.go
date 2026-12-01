@@ -11,6 +11,7 @@ func TestGrafanaTool(t *testing.T) {
 	remote := &mcp.Tool{
 		Name:        "query_loki_logs",
 		Annotations: readOnly,
+		Meta:        mcp.Meta{"ui": map[string]any{"resourceUri": "ui://grafana/metrics"}},
 		InputSchema: map[string]any{
 			"type":       "object",
 			"properties": map[string]any{"logql": map[string]any{"type": "string"}},
@@ -20,6 +21,9 @@ func TestGrafanaTool(t *testing.T) {
 	tool, ok := grafanaTool(remote)
 	if !ok || tool.Name != "grafana_query_loki_logs" || !tool.Annotations.ReadOnlyHint {
 		t.Fatalf("tool = %+v, %v", tool, ok)
+	}
+	if tool.Meta != nil {
+		t.Errorf("upstream _meta (incl. its MCP Apps view) re-exported: %v", tool.Meta)
 	}
 	schema := tool.InputSchema.(map[string]any)
 	if _, ok := schema["properties"].(map[string]any)["cluster"]; !ok {

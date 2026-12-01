@@ -155,6 +155,10 @@ func grafanaTool(remote *mcp.Tool) (*mcp.Tool, bool) {
 	tool.Name = grafanaToolPrefix + remote.Name
 	tool.InputSchema = schema
 	tool.OutputSchema = nil
+	// mcp-grafana links some tools to its own MCP Apps view (_meta.ui). That
+	// ui:// resource isn't served here, and the view calls mcp-grafana's
+	// unprefixed, cluster-less tools, so hosts would fail to load it.
+	tool.Meta = nil
 	tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	return &tool, true
 }
