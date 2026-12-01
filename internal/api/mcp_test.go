@@ -206,7 +206,7 @@ func TestMCPChartApp(t *testing.T) {
 	}
 	linked := map[string]bool{}
 	for _, tool := range tools.Tools {
-		if ui, _ := tool.Meta["ui"].(map[string]any); ui["resourceUri"] == mcpChartURI {
+		if ui, _ := tool.Meta["ui"].(map[string]any); ui["resourceUri"] == mcpChartURI && tool.Meta["ui/resourceUri"] == mcpChartURI {
 			linked[tool.Name] = true
 		}
 	}
@@ -220,7 +220,7 @@ func TestMCPChartApp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read chart resource: %v", err)
 	}
-	if len(res.Contents) != 1 || res.Contents[0].MIMEType != mcpAppMIMEType || !strings.Contains(res.Contents[0].Text, "ui/initialize") {
+	if len(res.Contents) != 1 || res.Contents[0].MIMEType != mcpAppMIMEType || !strings.Contains(res.Contents[0].Text, "appInfo:") {
 		t.Fatalf("unexpected chart resource: %+v", res.Contents)
 	}
 	if _, ok := session.InitializeResult().Capabilities.Extensions[mcpAppExtension]; !ok {

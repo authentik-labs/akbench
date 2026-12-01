@@ -33,8 +33,10 @@ const (
 //go:embed mcp_chart.html
 var mcpChartHTML string
 
-// mcpChartMeta links a tool's results to the chart view.
-var mcpChartMeta = mcp.Meta{"ui": map[string]any{"resourceUri": mcpChartURI}}
+// mcpChartMeta links a tool's results to the chart view, under both the
+// current key and the deprecated flat one older hosts still read (as
+// ext-apps' registerAppTool does).
+var mcpChartMeta = mcp.Meta{"ui": map[string]any{"resourceUri": mcpChartURI}, "ui/resourceUri": mcpChartURI}
 
 // mcpRunPoints is roughly how many points compare_runs asks for per run.
 const mcpRunPoints = 200

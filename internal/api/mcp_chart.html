@@ -72,7 +72,7 @@ const request = (method, params) => new Promise((resolve, reject) => {
   pending.set(id, { resolve, reject });
   send({ id, method, params });
 });
-const notify = (method, params) => send({ method, params });
+const notify = (method, params) => send(params === undefined ? { method } : { method, params });
 
 window.addEventListener("message", (e) => {
   if (e.source !== window.parent) return;
@@ -102,23 +102,37 @@ function applyContext(ctx) {
 if (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches) {
   document.documentElement.dataset.theme = "dark";
 }
+// Field names follow ext-apps' McpUiInitializeRequest (appInfo, not
+// clientInfo): hosts validate it and drop the view on a mismatch.
 request("ui/initialize", {
+  appInfo: { name: "authentik-bench-chart", version: "1" },
   appCapabilities: {},
-  clientInfo: { name: "authentik-bench-chart", version: "1" },
   protocolVersion: "2026-01-26",
 }).then((r) => {
   applyContext(r?.hostContext);
   hostTools = !!r?.hostCapabilities?.serverTools;
-  notify("ui/notifications/initialized", {});
-}).catch(() => {});
+  notify("ui/notifications/initialized");
+  // Only after initialized: the host takes nothing from the view before it.
+  watchSize();
+}).catch((err) => { app.textContent = "Host handshake failed: " + err.message; });
 
-let lastSize = "";
-new ResizeObserver(() => {
-  const r = document.body.getBoundingClientRect();
-  const size = { width: Math.ceil(r.width), height: Math.ceil(r.height) };
-  const key = size.width + "x" + size.height;
-  if (key !== lastSize) { lastSize = key; notify("ui/notifications/size-changed", size); }
-}).observe(document.body);
+// watchSize reports the content's height like ext-apps' autoResize does.
+function watchSize() {
+  let last = "";
+  const report = () => {
+    const html = document.documentElement;
+    const prev = html.style.height;
+    html.style.height = "max-content";
+    const size = { width: Math.ceil(window.innerWidth), height: Math.ceil(html.getBoundingClientRect().height) };
+    html.style.height = prev;
+    const key = size.width + "x" + size.height;
+    if (key !== last) { last = key; notify("ui/notifications/size-changed", size); }
+  };
+  report();
+  const ro = new ResizeObserver(report);
+  ro.observe(document.documentElement);
+  ro.observe(document.body);
+}
 
 // --- helpers ---
 const el = (tag, attrs = {}, ...children) => {

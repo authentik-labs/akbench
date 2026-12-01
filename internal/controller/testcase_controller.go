@@ -507,17 +507,17 @@ func (r *TestCaseReconciler) reconcileTarget(ctx context.Context, tc *benchv1alp
 		return targetResult{}, fmt.Errorf("ensure fixtures secret for %q: %w", ref.Name, err)
 	}
 
+	runnerWC := resolveWorkloadCluster(ctx, r.Client, tc.Namespace, result.runnerCluster)
+	nodeSelector, tolerations := render.K6PoolPlacement(runnerWC)
+
 	var deps render.DependencyEndpoints
 	if tmpl != nil {
-		deps, err = r.ensureDependencies(ctx, rc, remote, tc, ref.Name, topo, &tmpl.Spec, host, port)
+		deps, err = r.ensureDependencies(ctx, rc, remote, tc, ref.Name, topo, &tmpl.Spec, host, port, nodeSelector, tolerations)
 		if err != nil {
 			result.notReadyMsg = fmt.Sprintf("%s: %v", ref.Name, err)
 			return result, nil
 		}
 	}
-
-	runnerWC := resolveWorkloadCluster(ctx, r.Client, tc.Namespace, result.runnerCluster)
-	nodeSelector, tolerations := render.K6PoolPlacement(runnerWC)
 	params := render.K6WorkloadParams{
 		TestCase:                tc,
 		DeploymentName:          ref.Name,
