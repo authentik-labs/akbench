@@ -23,7 +23,7 @@ import { Badge } from "./Status";
 // One row per deployment a TestCase drives ("target"), side by side - the
 // core view of a multi-deployment Burn test: same script, same load, so any
 // difference between rows is the deployments' own.
-import { ReactNode } from "react";
+import { Fragment, ReactNode } from "react";
 import { Link } from "react-router";
 
 export interface TargetRow {
@@ -129,17 +129,20 @@ export function TargetKey({ index }: { index: number }) {
  * The CPU costs are what a transaction took of the deployment's server,
  * worker and postgres: steadier between runs than the durations beside them.
  */
-export const TARGET_METRICS = [
-    "iterations",
-    "http_reqs",
-    "iteration_duration_p95",
-    "http_req_duration_p99",
-    "server_cpu_per_iteration",
-    "worker_cpu_per_iteration",
-    "postgres_cpu_per_iteration",
-    "http_req_failed",
-    "iteration_failed",
+export const TARGET_METRIC_GROUPS: { label: string; keys: string[] }[] = [
+    { label: "Throughput", keys: ["iterations", "http_reqs"] },
+    { label: "Latency", keys: ["iteration_duration_p95", "http_req_duration_p99"] },
+    {
+        label: "CPU per transaction",
+        keys: [
+            "server_cpu_per_iteration",
+            "worker_cpu_per_iteration",
+            "postgres_cpu_per_iteration",
+        ],
+    },
+    { label: "Errors", keys: ["http_req_failed", "iteration_failed"] },
 ];
+export const TARGET_METRICS = TARGET_METRIC_GROUPS.flatMap((g) => g.keys);
 
 export function TargetTable({
     rows,
@@ -270,6 +273,150 @@ export function TargetTable({
                             )}
                         </tr>
                     ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+/**
+ * TargetMatrix compares targets with one column per target and one row per
+ * metric, grouped by kind. It's the transpose of TargetTable: a test case
+ * has a handful of targets but a growing list of metrics, so this grows
+ * downwards instead of sideways. A target's identity, status, baseline
+ * choice and actions live in its column's header and footer.
+ */
+export function TargetMatrix({
+    rows,
+    metrics,
+    groups = TARGET_METRIC_GROUPS,
+    baseline,
+    onBaseline,
+    actions,
+    loading,
+}: {
+    rows: TargetRow[];
+    metrics: CompareMetric[];
+    groups?: { label: string; keys: string[] }[];
+    /** Target the per-metric Δ is relative to; Δs only show with onBaseline. */
+    baseline?: string;
+    onBaseline?: (target: string) => void;
+    actions?: (row: TargetRow) => ReactNode;
+    loading?: boolean;
+}) {
+    const showDelta = onBaseline !== undefined && rows.length > 1;
+    const baseRow = rows.find((r) => r.target === baseline) ?? rows[0];
+    const shown = groups
+        .map((g) => ({
+            label: g.label,
+            metrics: g.keys
+                .map((key) => metrics.find((m) => m.key === key))
+                .filter((m): m is CompareMetric => m !== undefined),
+        }))
+        .filter((g) => g.metrics.length > 0);
+    const hasFooter = showDelta || actions !== undefined;
+
+    return (
+        <div className="table-scroll">
+            <table className="table target-matrix">
+                <thead>
+                    <tr>
+                        <th scope="col">Metric</th>
+                        {rows.map((row) => (
+                            <th
+                                key={row.deploymentName}
+                                scope="col"
+                                className={row.ready === false ? "num attention" : "num"}
+                            >
+                                <span className="target-head">
+                                    <span className="row" style={{ flexWrap: "nowrap" }}>
+                                        <TargetKey index={row.index} />
+                                        <Link to={`/deployments/${row.deploymentName}`}>
+                                            {row.deploymentName}
+                                        </Link>
+                                    </span>
+                                    <span
+                                        className="mono"
+                                        title={row.deployment?.spec.authentik?.tag}
+                                    >
+                                        {row.deployment?.spec.authentik?.tag
+                                            ? shortTag(row.deployment.spec.authentik.tag)
+                                            : "chart default"}
+                                    </span>
+                                    {row.ready !== undefined && (
+                                        <Badge value={row.ready ? "Ready" : "Not ready"} />
+                                    )}
+                                </span>
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {loading && shown.length === 0 && (
+                        <tr>
+                            <td colSpan={rows.length + 1} aria-busy="true">
+                                <span className="skeleton-bar" />
+                            </td>
+                        </tr>
+                    )}
+                    {shown.map((g) => (
+                        <Fragment key={g.label}>
+                            <tr className="metric-group">
+                                <td colSpan={rows.length + 1}>{g.label}</td>
+                            </tr>
+                            {g.metrics.map((m) => (
+                                <tr key={m.key}>
+                                    <th scope="row">
+                                        {m.label}
+                                        <div className="muted">{m.better} is better</div>
+                                    </th>
+                                    {rows.map((row) => (
+                                        <td key={row.deploymentName} className="mono num">
+                                            {formatMetricValue(row.values[m.key], m.unit)}
+                                            {showDelta && row !== baseRow && (
+                                                <div style={{ fontSize: 12 }}>
+                                                    <Delta
+                                                        value={relativeDelta(
+                                                            row.values[m.key],
+                                                            baseRow.values[m.key],
+                                                        )}
+                                                        better={m.better}
+                                                    />
+                                                </div>
+                                            )}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </Fragment>
+                    ))}
+                    {hasFooter && (
+                        <tr>
+                            <td />
+                            {rows.map((row) => (
+                                <td key={row.deploymentName} className="actions">
+                                    <span
+                                        className="row"
+                                        style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}
+                                    >
+                                        {showDelta &&
+                                            (row === baseRow ? (
+                                                <span className="muted">baseline</span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    className="small"
+                                                    onClick={() => onBaseline?.(row.target)}
+                                                >
+                                                    Use as baseline
+                                                </button>
+                                            ))}
+                                        {actions?.(row)}
+                                    </span>
+                                </td>
+                            ))}
+                        </tr>
+                    )}
                 </tbody>
             </table>
         </div>

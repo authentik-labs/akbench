@@ -16,7 +16,7 @@ import { QueryErrors } from "../components/QueryErrors";
 import { RestartsWarning } from "../components/Restarts";
 import { Rollout } from "../components/Rollout";
 import { Badge, ConditionList, StatusBadge } from "../components/Status";
-import { buildTargetRows, burnStatus, TargetTable } from "../components/Targets";
+import { buildTargetRows, burnStatus, TargetMatrix } from "../components/Targets";
 import { toast } from "../components/Toast";
 import { TraceBreakdownSection } from "../components/TraceBreakdown";
 import {
@@ -1029,7 +1029,7 @@ function TestCaseLeafView({ testCase }: { testCase: ReturnType<typeof useResourc
                         This test case has no target deployments - edit it to pick at least one.
                     </Empty>
                 ) : (
-                    <TargetTable
+                    <TargetMatrix
                         rows={rows}
                         metrics={summary.data?.metrics ?? []}
                         loading={summary.loading && !summary.data}

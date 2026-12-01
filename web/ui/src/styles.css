@@ -695,6 +695,45 @@ legend {
 .table tr.attention td:first-child {
     box-shadow: inset 3px 0 0 var(--warn);
 }
+/* TargetMatrix: metrics down the side (sticky while the targets scroll
+ * sideways), one column per target. */
+.target-matrix th[scope="row"] {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: inherit;
+    color: inherit;
+    font-weight: normal;
+}
+.target-matrix th[scope="row"] .muted {
+    font-size: var(--ak-global--font-size--xs);
+}
+.target-matrix th:first-child,
+.target-matrix td:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--panel);
+    z-index: 1;
+}
+.target-matrix tr.metric-group td {
+    position: static;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: var(--ak-global--font-size--xs);
+    font-weight: var(--ak-global--font-weight--semi-bold);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.target-matrix .target-head {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    text-transform: none;
+    letter-spacing: normal;
+}
+.target-matrix thead th.attention {
+    box-shadow: inset 0 3px 0 var(--warn);
+}
 .key {
     display: inline-flex;
     align-items: center;
