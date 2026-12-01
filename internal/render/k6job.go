@@ -99,6 +99,8 @@ func (p K6WorkloadParams) EnvVars() []corev1.EnvVar {
 		{Name: "BENCH_PORT", Value: fmt.Sprintf("%d", p.BenchPort)},
 		{Name: "VUS", Value: fmt.Sprintf("%d", tc.Spec.VUs)},
 		{Name: "ITERATIONS", Value: fmt.Sprintf("%d", tc.Spec.Iterations)},
+		// 0 keeps the closed (per-VU iterations) model, see TestCaseSpec.Rate.
+		{Name: "RATE", Value: fmt.Sprintf("%d", tc.Spec.Rate)},
 		{Name: "FLOW", Value: tc.Spec.Flow},
 		{Name: "QUICK_DURATION", Value: tc.Spec.QuickDuration},
 		{Name: "BURN_DURATION", Value: tc.Spec.BurnDuration},

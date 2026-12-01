@@ -87,10 +87,21 @@ type TestCaseSpec struct {
 	// +kubebuilder:default=8
 	VUs int32 `json:"vus,omitempty"`
 
-	// iterations is logins per VU. Quick only.
+	// iterations is logins per VU. Quick only, ignored when rate is set.
 	// +kubebuilder:default=1000
 	// +optional
 	Iterations int32 `json:"iterations,omitempty"`
+
+	// rate, if set, switches from a closed to an open load model: k6 starts
+	// this many iterations per second (constant-arrival-rate) for the whole
+	// quickDuration/burnDuration, whatever authentik's latency, and vus
+	// becomes the cap on concurrent VUs. Every build under comparison then
+	// gets the same offered load, so latency and error rate compare directly
+	// instead of a slower build simply receiving fewer logins. Iterations
+	// k6 couldn't start for lack of a free VU show up as dropped_iterations.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	Rate int32 `json:"rate,omitempty"`
 
 	// +kubebuilder:default=default-authentication-flow
 	// +optional

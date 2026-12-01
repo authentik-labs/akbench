@@ -820,6 +820,11 @@ func (in *TestRunOverrides) DeepCopyInto(out *TestRunOverrides) {
 		*out = new(int32)
 		**out = **in
 	}
+	if in.Rate != nil {
+		in, out := &in.Rate, &out.Rate
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Flow != nil {
 		in, out := &in.Flow, &out.Flow
 		*out = new(string)

@@ -7,7 +7,7 @@ import type { Params, Response } from "k6/http";
 import { check, fail } from "k6";
 import { SharedArray } from "k6/data";
 import { Counter, Rate } from "k6/metrics";
-import type { Options, PerVUIterationsScenario, Scenario, Threshold } from "k6/options";
+import type { ConstantArrivalRateScenario, Options, PerVUIterationsScenario, Scenario, Threshold } from "k6/options";
 
 export interface User {
     username: string;
@@ -39,7 +39,16 @@ const traceSampleRate = Number(__ENV.TRACE_SAMPLE_RATE || 0);
 // when the target is too slow to finish the iterations. burn keeps looping
 // until its container is stopped - per-vu-iterations needs a finite count, so
 // it gets one no run will reach.
-export function profileScenario(): PerVUIterationsScenario {
+//
+// RATE > 0 swaps in the open model instead: RATE iterations started per
+// second for the profile's whole duration, with VUS as the concurrency cap,
+// so every target gets the same offered load however slow it answers.
+export function profileScenario(): PerVUIterationsScenario | ConstantArrivalRateScenario {
+    const rate = Number(__ENV.RATE || 0);
+    if (rate > 0) {
+        const duration = profile === "burn" ? __ENV.BURN_DURATION || "8760h" : __ENV.QUICK_DURATION || "150s";
+        return { executor: "constant-arrival-rate", rate: rate, timeUnit: "1s", duration: duration, preAllocatedVUs: vus, maxVUs: vus };
+    }
     const iterations = Number(__ENV.ITERATIONS || 1000);
     const profiles: Record<string, PerVUIterationsScenario> = {
         quick: { executor: "per-vu-iterations", vus: vus, iterations: iterations, maxDuration: __ENV.QUICK_DURATION || "150s" },

@@ -61,6 +61,9 @@ var wantEnvNames = []string{
 	"BENCH_PORT",
 	"VUS",
 	"ITERATIONS",
+	// Not part of the Ansible contract - the open-model objective
+	// (TestCaseSpec.Rate); 0 means the closed model above.
+	"RATE",
 	"FLOW",
 	"QUICK_DURATION",
 	"BURN_DURATION",
@@ -95,6 +98,7 @@ func TestK6EnvVarValues(t *testing.T) {
 		"BENCH_PORT":        "9000",
 		"VUS":               "8",
 		"ITERATIONS":        "1000",
+		"RATE":              "0",
 		"FLOW":              "default-authentication-flow",
 		"QUICK_DURATION":    "150s",
 		"BURN_DURATION":     "8760h",

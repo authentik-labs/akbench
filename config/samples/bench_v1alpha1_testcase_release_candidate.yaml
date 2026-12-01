@@ -1,0 +1,44 @@
+apiVersion: bench.goauthentik.io/v1alpha1
+kind: TestCase
+metadata:
+  labels:
+    app.kubernetes.io/name: authentik-bench
+    app.kubernetes.io/managed-by: kustomize
+  name: rc
+spec:
+  # Runs every built-in template against one build, two at a time: each
+  # template gets its own deployment and one TestRun, and its deployment is
+  # deleted once that run finishes to make room for the next.
+  maxParallel: 2
+  templates:
+    - login
+    - oauth-oidc
+    - oauth-client-credentials
+    - oauth-token-exchange
+    - oauth-refresh-rotation
+    - user-settings
+    - login-logout
+    - prompt-policy-login
+    - binding-policy-login
+    - saml
+    - oidc-source
+    - saml-source
+    - mixed-usage
+    - mixed-usage-sso
+    - breakpoint
+  variants:
+    - name: rc
+      image: ghcr.io/goauthentik/server
+      tag: "2026.10.0-rc1"
+  deployment:
+    clusterRef:
+      name: workloadcluster-sample
+    namespace: ignored
+    server:
+      replicas: 2
+    worker:
+      replicas: 1
+    postgres:
+      mode: Embedded
+  profile: Quick
+  vus: 8

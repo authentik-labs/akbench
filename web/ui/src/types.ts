@@ -169,6 +169,7 @@ export interface TestCaseSpec {
     profile: TestProfile;
     vus: number;
     iterations?: number;
+    rate?: number;
     flow?: string;
     quickDuration?: string;
     burnDuration?: string;

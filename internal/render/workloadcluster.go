@@ -170,6 +170,19 @@ func installKubeadmCommand(version string) string {
 	return `sh /opt/cluster-api/install-kubeadm.sh "` + version + `"`
 }
 
+// nerdctlVersion is installed on every node for debugging containerd
+// directly (kubelet's containers live in the k8s.io namespace, so that's
+// nerdctl's default here).
+const nerdctlVersion = "2.4.2"
+
+// installNerdctlCommand never fails the bootstrap: it's a debugging aid, not
+// something the node needs to join.
+func installNerdctlCommand() string {
+	return `curl -fsSL "https://github.com/containerd/nerdctl/releases/download/v` + nerdctlVersion +
+		`/nerdctl-` + nerdctlVersion + `-linux-$(dpkg --print-architecture).tar.gz" | tar -xz -C /usr/local/bin nerdctl && ` +
+		`mkdir -p /etc/nerdctl && echo 'namespace = "k8s.io"' > /etc/nerdctl/nerdctl.toml || true`
+}
+
 // dualStackHAProxyConfigTemplate overrides cluster-api-provider-incus's own
 // haproxy config template (internal/loadbalancer/config.go's
 // DefaultHaproxyTemplate) to unconditionally bind the control-plane frontend
@@ -352,6 +365,7 @@ func KubeadmControlPlane(wc *benchv1alpha1.WorkloadCluster) *controlplanev1.Kube
 						"  cat /run/kubeadm/hack-kube-proxy-config-lxc.yaml | tee -a /run/kubeadm/kubeadm.yaml\n" +
 						"fi",
 					installKubeadmCommand(wc.Spec.KubernetesVersion),
+					installNerdctlCommand(),
 				},
 			},
 		},
@@ -528,6 +542,7 @@ func WorkerKubeadmConfigTemplate(wc *benchv1alpha1.WorkloadCluster, pool benchv1
 					PreKubeadmCommands: []string{
 						"set -x",
 						installKubeadmCommand(wc.Spec.KubernetesVersion),
+						installNerdctlCommand(),
 					},
 				},
 			},

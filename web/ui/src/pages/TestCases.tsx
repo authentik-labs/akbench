@@ -554,6 +554,21 @@ function TestCaseForm({ existing, kindStep }: { existing?: TestCase; kindStep?: 
                                 onChange={(e) => patch({ vus: Number(e.target.value) })}
                             />
                         </Field>
+                        <Field
+                            label="Fixed rate (per second)"
+                            help="Starts this many iterations per second for the whole time limit, however slow authentik answers; virtual users become the concurrency cap. Empty runs a fixed number of logins per virtual user."
+                        >
+                            <input
+                                type="number"
+                                min={1}
+                                value={spec.rate ?? ""}
+                                onChange={(e) =>
+                                    patch({
+                                        rate: e.target.value ? Number(e.target.value) : undefined,
+                                    })
+                                }
+                            />
+                        </Field>
                         {spec.profile === "Quick" ? (
                             <>
                                 <Field label="Logins per virtual user">
@@ -642,9 +657,11 @@ function TestCaseForm({ existing, kindStep }: { existing?: TestCase; kindStep?: 
                             <dt>Load</dt>
                             <dd>
                                 {spec.profile} · {spec.vus} virtual users
-                                {spec.profile === "Quick"
-                                    ? ` · ${spec.iterations ?? 1000} logins each, up to ${spec.quickDuration || "150s"}`
-                                    : ` · up to ${spec.burnDuration || "8760h"}`}
+                                {spec.rate
+                                    ? ` · ${spec.rate}/s for ${spec.profile === "Quick" ? spec.quickDuration || "150s" : spec.burnDuration || "8760h"}`
+                                    : spec.profile === "Quick"
+                                      ? ` · ${spec.iterations ?? 1000} logins each, up to ${spec.quickDuration || "150s"}`
+                                      : ` · up to ${spec.burnDuration || "8760h"}`}
                             </dd>
                         </dl>
                     )}

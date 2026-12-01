@@ -352,6 +352,9 @@ func applyOverrides(spec *benchv1alpha1.TestCaseSpec, overrides *benchv1alpha1.T
 	if overrides.Iterations != nil {
 		spec.Iterations = *overrides.Iterations
 	}
+	if overrides.Rate != nil {
+		spec.Rate = *overrides.Rate
+	}
 	if overrides.Flow != nil {
 		spec.Flow = *overrides.Flow
 	}

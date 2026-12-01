@@ -24,6 +24,9 @@ type TestRunOverrides struct {
 	VUs *int32 `json:"vus,omitempty"`
 	// +optional
 	Iterations *int32 `json:"iterations,omitempty"`
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	Rate *int32 `json:"rate,omitempty"`
 	// +optional
 	Flow *string `json:"flow,omitempty"`
 }

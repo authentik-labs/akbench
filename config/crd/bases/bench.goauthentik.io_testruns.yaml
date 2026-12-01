@@ -82,6 +82,10 @@ spec:
                   iterations:
                     format: int32
                     type: integer
+                  rate:
+                    format: int32
+                    minimum: 1
+                    type: integer
                   vus:
                     format: int32
                     type: integer
@@ -718,7 +722,8 @@ spec:
                     type: string
                   iterations:
                     default: 1000
-                    description: iterations is logins per VU. Quick only.
+                    description: iterations is logins per VU. Quick only, ignored
+                      when rate is set.
                     format: int32
                     type: integer
                   profile:
@@ -734,6 +739,18 @@ spec:
                     description: quickDuration caps a Quick run that cannot finish
                       its iterations in time.
                     type: string
+                  rate:
+                    description: |-
+                      rate, if set, switches from a closed to an open load model: k6 starts
+                      this many iterations per second (constant-arrival-rate) for the whole
+                      quickDuration/burnDuration, whatever authentik's latency, and vus
+                      becomes the cap on concurrent VUs. Every build under comparison then
+                      gets the same offered load, so latency and error rate compare directly
+                      instead of a slower build simply receiving fewer logins. Iterations
+                      k6 couldn't start for lack of a free VU show up as dropped_iterations.
+                    format: int32
+                    minimum: 1
+                    type: integer
                   runnerClusterRef:
                     description: |-
                       runnerClusterRef names the cluster.x-k8s.io/v1beta1 Cluster the k6
