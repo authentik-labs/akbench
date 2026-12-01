@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	benchv1alpha1 "github.com/authentik-labs/akbench/api/v1alpha1"
 )
@@ -182,5 +186,94 @@ func TestMCPTruncatesLargeResults(t *testing.T) {
 	text := res.Content[0].(*mcp.TextContent).Text
 	if !strings.HasSuffix(text, "increase step]") {
 		t.Fatalf("large result was not truncated with a note")
+	}
+}
+
+// compare_runs and the time-series tools link the chart view, which the
+// server serves as an MCP Apps ui:// resource.
+func TestMCPChartApp(t *testing.T) {
+	s, _ := newServer(t, Config{})
+	session := connectMCP(t, s)
+
+	tools, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	linked := map[string]bool{}
+	for _, tool := range tools.Tools {
+		if ui, _ := tool.Meta["ui"].(map[string]any); ui["resourceUri"] == mcpChartURI {
+			linked[tool.Name] = true
+		}
+	}
+	for _, name := range []string{"compare_tests", "compare_runs", "get_metric_series", "get_resource_usage"} {
+		if !linked[name] {
+			t.Errorf("%s doesn't link the chart view", name)
+		}
+	}
+
+	res, err := session.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: mcpChartURI})
+	if err != nil {
+		t.Fatalf("read chart resource: %v", err)
+	}
+	if len(res.Contents) != 1 || res.Contents[0].MIMEType != mcpAppMIMEType || !strings.Contains(res.Contents[0].Text, "ui/initialize") {
+		t.Fatalf("unexpected chart resource: %+v", res.Contents)
+	}
+	if _, ok := session.InitializeResult().Capabilities.Extensions[mcpAppExtension]; !ok {
+		t.Fatalf("server doesn't advertise %s", mcpAppExtension)
+	}
+}
+
+func TestMCPCompareRuns(t *testing.T) {
+	var queries []string
+	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Path+" "+r.URL.Query().Encode())
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "query_range") {
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[` +
+				`{"metric":{"target":"a"},"values":[[1700000060,"2"]]},{"metric":{"target":"b"},"values":[[1700000060,"9"]]}]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[` +
+			`{"metric":{"target":"a"},"value":[1700000600,"100"]},{"metric":{"target":"b"},"value":[1700000600,"900"]}]}}`))
+	}))
+	t.Cleanup(prom.Close)
+	run := &benchv1alpha1.TestRun{
+		Name: "run-1", Namespace: testNamespace,
+		Spec: benchv1alpha1.TestRunSpec{
+			TestCaseRef:   corev1.LocalObjectReference{Name: "login-a"},
+			DeploymentRef: &corev1.LocalObjectReference{Name: "a"},
+		},
+		Status: benchv1alpha1.TestRunStatus{
+			StartTime:      &metav1.Time{Time: time.Unix(1700000000, 0)},
+			CompletionTime: &metav1.Time{Time: time.Unix(1700000600, 0)},
+		},
+	}
+	s, _ := newServer(t, Config{PrometheusURL: prom.URL}, run)
+	session := connectMCP(t, s)
+
+	text, isErr := callTool(t, session, "compare_runs", map[string]any{"runs": []string{"run-1", "missing"}})
+	if isErr {
+		t.Fatalf("compare_runs failed: %s", text)
+	}
+	var body mcpCompareRunsResult
+	if err := json.Unmarshal([]byte(text), &body); err != nil {
+		t.Fatalf("decode %q: %v", text, err)
+	}
+	if len(body.Runs) != 2 || body.Metric.Key != metricKeyHTTPReqs {
+		t.Fatalf("unexpected result: %s", text)
+	}
+	got := body.Runs[0]
+	// Only the run's own target, with time relative to its start.
+	if got.Target != "a" || got.Values["http_reqs"] != 100 || len(got.Points) != 1 || got.Points[0] != (RangePoint{Time: 60, Value: 2}) {
+		t.Fatalf("unexpected run: %+v", got)
+	}
+	if body.Runs[1].Error == "" {
+		t.Fatalf("a missing run reported no error: %+v", body.Runs[1])
+	}
+	// The summary covers exactly the run's window.
+	if !slices.ContainsFunc(queries, func(q string) bool {
+		return strings.Contains(q, "time=1700000600") && strings.Contains(q, "%5B600s%5D")
+	}) {
+		t.Fatalf("no summary query over the run's window: %v", queries)
 	}
 }

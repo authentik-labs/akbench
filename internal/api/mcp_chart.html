@@ -1,0 +1,325 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>authentik-bench chart</title>
+<style>
+/* Host theme variables (MCP Apps hostContext.styles) win; these are the fallbacks. */
+:root {
+  color-scheme: light;
+  --bg: var(--color-background-primary, #fcfcfb);
+  --fg: var(--color-text-primary, #0b0b0b);
+  --muted: var(--color-text-secondary, #52514e);
+  --grid: var(--color-border-tertiary, #e4e3df);
+  --good: #008300;
+  --bad: #c62a2a;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--color-background-primary, #1a1a19);
+  --fg: var(--color-text-primary, #f0efec);
+  --muted: var(--color-text-secondary, #c3c2b7);
+  --grid: var(--color-border-tertiary, #34332f);
+  --good: #3fbf3f;
+  --bad: #f07a7a;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 12px 16px; background: var(--bg); color: var(--fg);
+  font: 13px/1.4 var(--font-sans, system-ui, sans-serif); }
+h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+h3 { font-size: 12px; margin: 0 0 4px; font-weight: 600; color: var(--muted); }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+  border-radius: 2px; margin-right: 4px; vertical-align: -1px; background: var(--c); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.chart { position: relative; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--muted); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; font-size: 12px;
+  white-space: nowrap; display: none; box-shadow: 0 2px 8px rgb(0 0 0 / .15); z-index: 1; }
+table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--grid); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.sub { color: var(--muted); font-size: 11px; }
+details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
+select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--grid); border-radius: 4px; padding: 2px 4px; }
+.scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div id="app" class="sub">Waiting for data…</div>
+<script>
+"use strict";
+const app = document.getElementById("app");
+const SERIES = 8;
+let hostTools = false;
+
+// --- MCP Apps JSON-RPC over postMessage ---
+let nextId = 0;
+const pending = new Map();
+const send = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+const request = (method, params) => new Promise((resolve, reject) => {
+  const id = ++nextId;
+  pending.set(id, { resolve, reject });
+  send({ id, method, params });
+});
+const notify = (method, params) => send({ method, params });
+
+window.addEventListener("message", (e) => {
+  if (e.source !== window.parent) return;
+  const m = e.data;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (m.method === undefined && pending.has(m.id)) {
+    const p = pending.get(m.id);
+    pending.delete(m.id);
+    m.error ? p.reject(new Error(m.error.message || "request failed")) : p.resolve(m.result);
+    return;
+  }
+  switch (m.method) {
+    case "ui/notifications/tool-result": render(m.params); break;
+    case "ui/notifications/host-context-changed": applyContext(m.params); break;
+    case "ui/resource-teardown": case "ping": send({ id: m.id, result: {} }); break;
+  }
+});
+
+function applyContext(ctx) {
+  if (!ctx) return;
+  if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+  for (const [k, v] of Object.entries(ctx.styles?.variables || {})) {
+    if (v) document.documentElement.style.setProperty(k, v);
+  }
+}
+
+if (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches) {
+  document.documentElement.dataset.theme = "dark";
+}
+request("ui/initialize", {
+  appCapabilities: {},
+  clientInfo: { name: "authentik-bench-chart", version: "1" },
+  protocolVersion: "2026-01-26",
+}).then((r) => {
+  applyContext(r?.hostContext);
+  hostTools = !!r?.hostCapabilities?.serverTools;
+  notify("ui/notifications/initialized", {});
+}).catch(() => {});
+
+let lastSize = "";
+new ResizeObserver(() => {
+  const r = document.body.getBoundingClientRect();
+  const size = { width: Math.ceil(r.width), height: Math.ceil(r.height) };
+  const key = size.width + "x" + size.height;
+  if (key !== lastSize) { lastSize = key; notify("ui/notifications/size-changed", size); }
+}).observe(document.body);
+
+// --- helpers ---
+const el = (tag, attrs = {}, ...children) => {
+  const svg = ["svg", "path", "line", "text", "rect", "g", "circle"].includes(tag);
+  const n = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "style") n.style.cssText = v; else if (k.startsWith("on")) n[k] = v; else n.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) n.append(c);
+  return n;
+};
+const color = (i) => i < SERIES ? `var(--s${i + 1})` : "var(--muted)"; // ponytail: >8 entities go gray, facet if that happens
+const unitLabel = { ratio: "", bytes: "", cores: " cores", vus: " VUs" };
+
+function fmt(v, unit) {
+  if (v == null || !isFinite(v)) return "–";
+  if (v === 0) return "0";
+  if (unit === "s") return v < 1 ? (v * 1000).toFixed(v < 0.01 ? 2 : 0) + " ms" : v.toFixed(2) + " s";
+  if (unit === "ratio") return (v * 100).toFixed(v < 0.01 && v > 0 ? 3 : 1) + "%";
+  if (unit === "bytes") {
+    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let i = 0;
+    while (Math.abs(v) >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return v.toFixed(v < 10 ? 1 : 0) + " " + units[i];
+  }
+  const s = Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+  return s + (unitLabel[unit] ?? " " + unit);
+}
+const fmtElapsed = (t) => { const m = Math.floor(t / 60), s = Math.round(t % 60); return m + ":" + String(s).padStart(2, "0"); };
+const fmtClock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+function niceTicks(max, n = 4) {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((s) => s >= raw);
+  const ticks = [];
+  for (let v = 0; v <= max + step / 2; v += step) ticks.push(v);
+  if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
+function legend(names) {
+  return el("div", { class: "legend" }, names.map((n, i) => el("span", { style: `--c:${color(i)}` }, n)));
+}
+
+// lineChart draws series [{name, points:[{time,value}]}] on one y-axis with a hover crosshair.
+function lineChart(series, unit, xfmt) {
+  const W = Math.max(app.clientWidth, 300), H = 240, L = 64, R = 8, T = 8, B = 22;
+  const pts = series.flatMap((s) => s.points);
+  if (!pts.length) return el("div", { class: "sub" }, "No data points in this range.");
+  const x0 = Math.min(...pts.map((p) => p.time)), x1 = Math.max(...pts.map((p) => p.time), x0 + 1);
+  const yt = niceTicks(Math.max(...pts.map((p) => p.value)));
+  const y1 = yt[yt.length - 1] || 1;
+  const sx = (t) => L + (t - x0) / (x1 - x0) * (W - L - R);
+  const sy = (v) => T + (1 - v / y1) * (H - T - B);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img" });
+  for (const v of yt) {
+    svg.append(el("line", { x1: L, x2: W - R, y1: sy(v), y2: sy(v), stroke: "var(--grid)" }));
+    svg.append(el("text", { x: L - 6, y: sy(v) + 4, "text-anchor": "end" }, fmt(v, unit)));
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = x0 + (x1 - x0) * i / 4;
+    svg.append(el("text", { x: sx(t), y: H - 4, "text-anchor": i === 0 ? "start" : i === 4 ? "end" : "middle" }, xfmt(t)));
+  }
+  series.forEach((s, i) => {
+    if (!s.points.length) return;
+    const d = s.points.map((p, j) => (j ? "L" : "M") + sx(p.time).toFixed(1) + "," + sy(p.value).toFixed(1)).join("");
+    svg.append(el("path", { d, fill: "none", stroke: color(i), "stroke-width": 2, "stroke-linejoin": "round" }));
+  });
+  const cross = el("line", { y1: T, y2: H - B, stroke: "var(--muted)", "stroke-dasharray": "3 3", visibility: "hidden" });
+  const dots = series.map((_, i) => el("circle", { r: 4, fill: color(i), stroke: "var(--bg)", "stroke-width": 2, visibility: "hidden" }));
+  svg.append(cross, ...dots);
+  const tip = el("div", { class: "tip" });
+  const box = el("div", { class: "chart" }, svg, tip);
+  svg.onpointermove = (e) => {
+    const r = svg.getBoundingClientRect();
+    const t = x0 + ((e.clientX - r.left) * W / r.width - L) / (W - L - R) * (x1 - x0);
+    cross.setAttribute("x1", sx(t)); cross.setAttribute("x2", sx(t)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", { class: "sub" }, xfmt(t)));
+    series.forEach((s, i) => {
+      const p = s.points.reduce((a, b) => Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a, s.points[0]);
+      if (!p) return;
+      dots[i].setAttribute("cx", sx(p.time)); dots[i].setAttribute("cy", sy(p.value)); dots[i].setAttribute("visibility", "visible");
+      tip.append(el("div", {}, el("span", { style: `color:${color(i)}` }, "● "), s.name + ": ", el("b", {}, fmt(p.value, unit))));
+    });
+    tip.style.display = "block";
+    const px = e.clientX - r.left;
+    tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 12 : px + 12) + "px";
+    tip.style.top = "8px";
+  };
+  svg.onpointerleave = () => { tip.style.display = "none"; [cross, ...dots].forEach((n) => n.setAttribute("visibility", "hidden")); };
+  return box;
+}
+
+// barChart draws one horizontal bar per row for one metric.
+function barChart(metric, rows) {
+  const vals = rows.map((r) => r.values[metric.key]);
+  const max = Math.max(...vals.filter((v) => v != null && isFinite(v)), 0) || 1;
+  const BH = 18, GAP = 6;
+  const box = el("div", {}, el("h3", {}, metric.label + (metric.better ? ` (${metric.better} is better)` : "")));
+  rows.forEach((r, i) => {
+    const v = vals[i];
+    const w = v == null ? 0 : Math.max(v / max * 100, 0.5);
+    box.append(el("div", { style: `display:flex;align-items:center;gap:6px;height:${BH}px;margin-bottom:${GAP}px`, title: `${r.name}: ${fmt(v, metric.unit)}` },
+      el("div", { style: `flex:1;height:${BH - 4}px` },
+        el("div", { style: `width:${w}%;height:100%;background:${color(i)};border-radius:0 4px 4px 0` })),
+      el("div", { style: "width:72px;text-align:right;font-variant-numeric:tabular-nums" }, fmt(v, metric.unit))));
+  });
+  return box;
+}
+
+function table(head, rows) {
+  return el("div", { class: "scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, head.map((h) => el("th", {}, h)))),
+    el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c) => el("td", {}, c)))))));
+}
+
+function metricSelect(metrics, current, onchange) {
+  if (!hostTools) return null;
+  const sel = el("select", { "aria-label": "Metric", onchange: () => onchange(sel.value) },
+    metrics.filter((m) => !m.derived).map((m) => el("option", { value: m.key }, m.label)));
+  sel.value = current;
+  return sel;
+}
+
+async function rerun(name, args) {
+  app.style.opacity = 0.5;
+  try { render(await request("tools/call", { name, arguments: args })); }
+  catch (err) { app.style.opacity = 1; app.prepend(el("div", { class: "bad" }, err.message)); }
+}
+
+// --- views ---
+function renderRuns(d) {
+  const runs = d.runs;
+  const names = runs.map((r) => `${r.name} (${r.target || "?"})`);
+  const base = runs[0];
+  const rows = d.metrics.filter((m) => runs.some((r) => r.values[m.key] != null)).map((m) => [
+    m.label,
+    ...runs.map((r, i) => {
+      const v = r.values[m.key], b = base.values[m.key];
+      if (i === 0 || v == null || !b) return fmt(v, m.unit);
+      const pct = (v - b) / Math.abs(b) * 100;
+      const better = m.better === "higher" ? pct > 0 : m.better === "lower" ? pct < 0 : null;
+      const cls = Math.abs(pct) < 1 || better === null ? "sub" : better ? "good" : "bad";
+      return el("span", {}, fmt(v, m.unit) + " ", el("span", { class: cls }, (pct >= 0 ? "▲ +" : "▼ ") + pct.toFixed(1) + "%"));
+    }),
+  ]);
+  const errors = runs.filter((r) => r.error).map((r) => el("div", { class: "bad" }, `${r.name}: ${r.error}`));
+  const runArgs = { runs: runs.map((r) => r.name) };
+  return [
+    el("h2", {}, "Run comparison"), ...errors,
+    table(["Metric", ...runs.map((r, i) => el("span", {}, r.name, el("div", { class: "sub" }, `${r.target}${i === 0 ? " · baseline" : ""} · ${fmtElapsed(r.end - r.start)}`)))], rows),
+    el("div", { class: "row", style: "margin-top:16px" }, el("h2", { style: "margin:0" }, d.metric.label + " over elapsed time"),
+      metricSelect(d.metrics, d.metric.key, (metric) => rerun("compare_runs", { ...runArgs, metric }))),
+    legend(names),
+    lineChart(runs.map((r, i) => ({ name: names[i], points: r.points })), d.metric.unit, fmtElapsed),
+  ];
+}
+
+function renderCompare(d) {
+  const rows = d.results.map((r) => ({ name: `${r.testid} / ${r.target}`, values: r.values }));
+  const metrics = d.metrics.filter((m) => rows.some((r) => r.values[m.key] != null));
+  const errors = Object.entries(d.errors || {}).map(([k, v]) => el("div", { class: "bad" }, `${k}: ${v}`));
+  return [
+    el("h2", {}, `Test comparison · last ${d.window}`), ...errors,
+    legend(rows.map((r) => r.name)), el("div", { style: "height:8px" }),
+    el("div", { class: "grid" }, metrics.map((m) => barChart(m, rows))),
+    el("details", {}, el("summary", {}, "Table"),
+      table(["Test / target", ...metrics.map((m) => m.label)], rows.map((r) => [r.name, ...metrics.map((m) => fmt(r.values[m.key], m.unit))]))),
+  ];
+}
+
+function renderSeries(d) {
+  const names = d.series.map((s) => `${s.testid} / ${s.target}`);
+  return [
+    el("h2", {}, d.metric.label),
+    ...Object.entries(d.errors || {}).map(([k, v]) => el("div", { class: "bad" }, `${k}: ${v}`)),
+    legend(names),
+    lineChart(d.series.map((s, i) => ({ name: names[i], points: s.points })), d.metric.unit, fmtClock),
+  ];
+}
+
+function render(result) {
+  app.style.opacity = 1;
+  app.className = "";
+  const text = (result?.content || []).find((c) => c.type === "text")?.text || "";
+  if (result?.isError) { app.replaceChildren(el("div", { class: "bad" }, text || "Tool call failed")); return; }
+  let d = result?.structuredContent;
+  if (!d) {
+    try { d = JSON.parse(text); } catch {
+      app.replaceChildren(el("div", { class: "sub" }, "This result can't be charted (likely truncated). Narrow the time range or raise step."));
+      return;
+    }
+  }
+  let view;
+  if (Array.isArray(d.runs)) view = renderRuns(d);
+  else if (Array.isArray(d.results)) view = renderCompare(d);
+  else if (Array.isArray(d.series)) view = renderSeries(d);
+  else view = [el("pre", {}, text)];
+  app.replaceChildren(...view);
+}
+</script>
+</body>
+</html>

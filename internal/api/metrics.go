@@ -375,19 +375,20 @@ func (s *Server) compareTargetsForTestID(ctx context.Context, testid string) []s
 	}
 	targets := make([]string, 0, len(tc.Deployments()))
 	for _, ref := range tc.Deployments() {
-		var topo benchv1alpha1.AuthentikDeployment
-		key := types.NamespacedName{Name: ref.Name, Namespace: s.cfg.Namespace}
-		if err := s.client.Get(ctx, key, &topo); err != nil {
-			targets = append(targets, ref.Name)
-			continue
-		}
-		name := topo.Spec.TargetName
-		if name == "" {
-			name = topo.Name
-		}
-		targets = append(targets, name)
+		targets = append(targets, s.targetName(ctx, ref.Name))
 	}
 	return targets
+}
+
+// targetName is the k6 "target" label an AuthentikDeployment's metrics carry:
+// its spec.targetName, else its name (also when it no longer exists).
+func (s *Server) targetName(ctx context.Context, deployment string) string {
+	var topo benchv1alpha1.AuthentikDeployment
+	key := types.NamespacedName{Name: deployment, Namespace: s.cfg.Namespace}
+	if err := s.client.Get(ctx, key, &topo); err != nil || topo.Spec.TargetName == "" {
+		return deployment
+	}
+	return topo.Spec.TargetName
 }
 
 type compareResponse struct {
@@ -740,7 +741,7 @@ type promMatrixResponse struct {
 // promRange runs a range query and returns its single series, dropping
 // non-finite samples the same way promInstant drops a NaN quantile.
 func (s *Server) promRange(ctx context.Context, baseURL, query, start, end, step string) ([]RangePoint, error) {
-	params := url.Values{queryParam: {query}, "start": {start}, "end": {end}, "step": {step}}
+	params := url.Values{queryParam: {query}, "start": {start}, "end": {end}, paramStep: {step}}
 	resp, err := s.promGet(ctx, baseURL, "/api/v1/query_range", params)
 	if err != nil {
 		return nil, err

@@ -39,7 +39,7 @@ const mcpInstructions = `Read-only access to authentik-bench load-test analytics
 
 Concepts: an AuthentikDeployment is one authentik install under test (its "target" in metrics). A TestCase is a k6 load test against one or more deployments; its object name is the k6 "testid" every metric is labeled with. Quick TestCases execute as individual TestRuns (one per target); Burn TestCases run continuously, so their only history is in Prometheus.
 
-Typical flow: list_test_cases (or list_test_runs) to find testids and when they ran, then compare_tests for a summary table, get_metric_series / get_resource_usage for time series over a run's window (use the TestRun's status start/completion times as start/end), get_trace_breakdown / get_profile_breakdown to explain where time goes, and get_log_breakdown for what authentik logs warnings and errors about. For anything else in a workload cluster's Grafana (raw LogQL/TraceQL, dashboards, alert rules), use the grafana_* tools, which take the cluster to query. Durations are in seconds, ratios are 0-1.`
+Typical flow: list_test_cases (or list_test_runs) to find testids and when they ran, then compare_tests for a summary table (compare_runs to compare individual TestRuns, e.g. before and after a change), get_metric_series / get_resource_usage for time series over a run's window (use the TestRun's status start/completion times as start/end), get_trace_breakdown / get_profile_breakdown to explain where time goes, and get_log_breakdown for what authentik logs warnings and errors about. For anything else in a workload cluster's Grafana (raw LogQL/TraceQL, dashboards, alert rules), use the grafana_* tools, which take the cluster to query. Durations are in seconds, ratios are 0-1.`
 
 // paramTestIDs/paramStart/paramEnd are the query parameters the metrics
 // endpoints share; paramTestID is the breakdown endpoints' single testid.
@@ -48,6 +48,7 @@ const (
 	paramTestIDs = "testids"
 	paramStart   = "start"
 	paramEnd     = "end"
+	paramStep    = "step"
 )
 
 // mcpDefaultRange is the trailing range a time-series tool covers when the
@@ -243,7 +244,8 @@ type mcpMetricInfo struct {
 
 func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "authentik-bench", Version: Version},
-		&mcp.ServerOptions{Instructions: mcpInstructions})
+		&mcp.ServerOptions{Instructions: mcpInstructions, Capabilities: mcpCapabilities()})
+	addChartResource(server)
 
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	listObjects := func(path string) mcp.ToolHandlerFor[struct{}, any] {
@@ -261,6 +263,11 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 	}
 	tool := func(name, title, description string) *mcp.Tool {
 		return &mcp.Tool{Name: name, Title: title, Description: description, Annotations: readOnly}
+	}
+	chartTool := func(name, title, description string) *mcp.Tool {
+		t := tool(name, title, description)
+		t.Meta = mcpChartMeta
+		return t
 	}
 
 	mcp.AddTool(server, tool("list_deployments", "List deployments",
@@ -321,7 +328,7 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 			}
 			return mcpText(body), nil, nil
 		})
-	mcp.AddTool(server, tool("compare_tests", "Compare tests",
+	mcp.AddTool(server, chartTool("compare_tests", "Compare tests",
 		"Summary table per (testid, target): request and transaction throughput, p95/p99 request duration, p95 transaction duration, failed-request ratio, passing-check ratio and peak VUs, computed over a trailing window. A metric with no data is absent, not zero."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpCompareInput) (*mcp.CallToolResult, any, error) {
 			params := url.Values{paramTestIDs: {strings.Join(in.TestIDs, ",")}}
@@ -336,23 +343,28 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 			}
 			return mcpJSON(ctx, read, "/metrics/compare", params)
 		})
-	mcp.AddTool(server, tool("get_metric_series", "Get metric time series",
+	mcp.AddTool(server, chartTool("compare_runs", "Compare test runs",
+		"Compare TestRuns (e.g. the same TestCase before and after a change, or runs of different TestCases): each run's compare_tests summary over exactly its own start-to-completion window and target, plus one metric's time series over its elapsed time so runs line up. The first run is the baseline."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpCompareRunsInput) (*mcp.CallToolResult, any, error) {
+			return s.compareRuns(ctx, read, in)
+		})
+	mcp.AddTool(server, chartTool("get_metric_series", "Get metric time series",
 		"Time series of one k6 metric (see list_metrics) per (testid, target) over a time range."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpSeriesInput) (*mcp.CallToolResult, any, error) {
 			start, end := mcpTimeRange(in.Start, in.End)
 			params := url.Values{paramTestIDs: {strings.Join(in.TestIDs, ",")}, "metric": {in.Metric}, paramStart: {start}, paramEnd: {end}}
 			setIf(params, "window", in.Window)
-			setIf(params, "step", in.Step)
+			setIf(params, paramStep, in.Step)
 			return mcpJSON(ctx, read, "/metrics/range", params)
 		})
-	mcp.AddTool(server, tool("get_resource_usage", "Get resource usage",
+	mcp.AddTool(server, chartTool("get_resource_usage", "Get resource usage",
 		"CPU or memory usage time series of each testid's target deployments (summed over their namespace, or one authentik component) over a time range."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpResourceInput) (*mcp.CallToolResult, any, error) {
 			start, end := mcpTimeRange(in.Start, in.End)
 			params := url.Values{paramTestIDs: {strings.Join(in.TestIDs, ",")}, "resource": {in.Resource}, paramStart: {start}, paramEnd: {end}}
 			setIf(params, "component", in.Component)
 			setIf(params, "window", in.Window)
-			setIf(params, "step", in.Step)
+			setIf(params, paramStep, in.Step)
 			return mcpJSON(ctx, read, "/metrics/resources", params)
 		})
 	mcp.AddTool(server, tool("get_trace_breakdown", "Get trace breakdown",
@@ -390,7 +402,7 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 			case in.Start != 0 && in.End != 0:
 				params.Set(paramStart, strconv.FormatInt(in.Start, 10))
 				params.Set(paramEnd, strconv.FormatInt(in.End, 10))
-				setIf(params, "step", in.Step)
+				setIf(params, paramStep, in.Step)
 			case in.Time != 0:
 				params.Set("time", strconv.FormatInt(in.Time, 10))
 			}
@@ -398,6 +410,13 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 		})
 
 	return server
+}
+
+// mcpCapabilities advertises the MCP Apps extension (mcp_apps.go).
+func mcpCapabilities() *mcp.ServerCapabilities {
+	caps := &mcp.ServerCapabilities{}
+	caps.AddExtension(mcpAppExtension, map[string]any{"mimeTypes": []string{mcpAppMIMEType}})
+	return caps
 }
 
 func mcpJSON(ctx context.Context, read http.Handler, path string, params url.Values) (*mcp.CallToolResult, any, error) {

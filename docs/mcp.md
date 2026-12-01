@@ -8,6 +8,18 @@ log breakdowns, firing alerts, and raw PromQL. Every tool goes through the
 same GET handlers (and input validation) the UI uses; none can create, change,
 delete or run anything.
 
+It supports [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+(`io.modelcontextprotocol/ui`). In hosts that support it, `compare_tests`,
+`compare_runs`, `get_metric_series` and `get_resource_usage` render as
+interactive charts instead of raw JSON. Comparisons show as bar charts per
+metric, time series as line charts, and `compare_runs` as a table of deltas
+against the first (baseline) run plus an overlay over each run's elapsed
+time. That view's metric picker calls `compare_runs` again. The view is
+`ui://authentik-bench/chart`
+([`internal/api/mcp_chart.html`](../internal/api/mcp_chart.html)): one
+self-contained page with no external origins, so it works under the host's
+default CSP. Hosts without MCP Apps get the same JSON text as before.
+
 Each workload cluster also runs the official
 [mcp-grafana](https://github.com/grafana/mcp-grafana) server next to its
 Grafana (`grafana-mcp` in `bench-system`, NodePort 30913, `--disable-write`).
