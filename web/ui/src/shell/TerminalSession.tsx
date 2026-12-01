@@ -72,7 +72,9 @@ export function TerminalSession({
     // Held in a ref: the parent passes a fresh closure every render, and the
     // connection effect below must not reconnect because of that.
     const onStatusRef = useRef(onStatus);
-    onStatusRef.current = onStatus;
+    useEffect(() => {
+        onStatusRef.current = onStatus;
+    });
     const updateStatus = useCallback((s: SessionStatus) => {
         setStatus(s);
         onStatusRef.current(s);

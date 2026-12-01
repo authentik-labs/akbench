@@ -25,11 +25,24 @@ export function useResource<T>(
     const [loading, setLoading] = useState(true);
     // Guards against a slow response for old deps landing after a newer one.
     const generation = useRef(0);
+    // Latest fetcher, so load stays stable and only `key` restarts polling.
+    const fetcherRef = useRef(fetcher);
+    useEffect(() => {
+        fetcherRef.current = fetcher;
+    });
+    // deps are primitives; a string key gives the effect a fixed-size dep list.
+    const key = JSON.stringify(deps);
+    // Reset loading during render when deps change, rather than in the effect.
+    const [loadingKey, setLoadingKey] = useState(key);
+    if (key !== loadingKey) {
+        setLoadingKey(key);
+        setLoading(true);
+    }
 
     const load = useCallback(async () => {
         const mine = ++generation.current;
         try {
-            const result = await fetcher();
+            const result = await fetcherRef.current();
             if (mine === generation.current) {
                 setData(result);
                 setError(undefined);
@@ -43,11 +56,9 @@ export function useResource<T>(
                 setLoading(false);
             }
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, deps);
+    }, []);
 
     useEffect(() => {
-        setLoading(true);
         void load();
         if (intervalMs <= 0) {
             return;
@@ -67,7 +78,7 @@ export function useResource<T>(
             clearInterval(id);
             document.removeEventListener("visibilitychange", onVisible);
         };
-    }, [load, intervalMs]);
+    }, [load, key, intervalMs]);
 
     useResourceEvents(watchKind, () => void load());
 

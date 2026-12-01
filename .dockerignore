@@ -37,3 +37,7 @@ web/ui/dist
 
 # The kubectl shell's bashrc, embedded via go:embed (see internal/api/shell.go)
 !internal/api/shell/bashrc
+
+# The MCP chart view and Agent Skills, embedded via go:embed (see internal/api/mcp_apps.go, mcp_skills.go)
+!internal/api/mcp_chart.html
+!internal/api/skills/**

@@ -71,6 +71,7 @@ export function ShellWorkspace({ visible }: { visible: boolean }) {
         const params = new URLSearchParams(location.search);
         if (!params.has("context") && !params.has("cluster")) {
             if (sessions.length === 0 && contexts.data.length > 0) {
+                // oxlint-disable-next-line react/set-state-in-effect -- consumes the router URL, an external input
                 open(contexts.data[0].name);
             }
             return;
