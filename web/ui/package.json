@@ -33,7 +33,7 @@
         "@goauthentik/oxlint-config": "^1.0.1",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
-        "@vitejs/plugin-react": "^6.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
         "oxfmt": "^0.81.0",
         "oxlint": "^1.96.0",
         "typescript": "7.0",
