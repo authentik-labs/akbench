@@ -213,6 +213,7 @@ func KubePrometheusStackHelmValues(wc *benchv1alpha1.WorkloadCluster) (*apiexten
 		"podMonitorSelectorNilUsesHelmValues":     false,
 		"ruleSelectorNilUsesHelmValues":           false,
 		"resources":                               prometheusResources(wc),
+		"query":                                   prometheusQueryLimits(wc),
 		"storageSpec":                             volumeClaimTemplate(wc, storageSize),
 		"retention":                               retention,
 		"retentionSize":                           retentionSize,
@@ -363,6 +364,38 @@ const prometheusMemoryShare = 0.6
 // pool's flavor (cX-mY); with no dedicated monitoring pool, or a flavor
 // that isn't cX-mY, it falls back to a conservative fixed size.
 func prometheusResources(wc *benchv1alpha1.WorkloadCluster) map[string]any {
+	limitMi := prometheusMemoryLimitMi(wc)
+	return map[string]any{
+		"requests": map[string]any{"cpu": "250m", "memory": fmt.Sprintf("%dMi", limitMi/2)},
+		"limits":   map[string]any{"memory": fmt.Sprintf("%dMi", limitMi)},
+	}
+}
+
+// prometheusQueryMaxConcurrency caps how many queries Prometheus evaluates
+// at once (its default is 20).
+const prometheusQueryMaxConcurrency = 4
+
+// prometheusQueryLimits bounds what queries can take of Prometheus' memory
+// limit: half of it, split across prometheusQueryMaxConcurrency queries,
+// leaving the rest for the head block. With Prometheus' own defaults (20
+// concurrent queries of 50M samples each) a few heavy dashboard queries
+// - k6 native-histogram quantiles, whole-cluster cAdvisor joins - could
+// OOM-kill it, and an auto-refreshing dashboard re-ran them on every
+// restart until its WAL outgrew the limit and it couldn't start at all.
+// With this, an oversized query fails instead.
+func prometheusQueryLimits(wc *benchv1alpha1.WorkloadCluster) map[string]any {
+	// ponytail: ~16 bytes per float sample; native histogram samples count
+	// toward maxSamples by their size, so the estimate holds for them too.
+	const bytesPerSample = 16
+	budget := int64(prometheusMemoryLimitMi(wc)) << 20 / 2
+	return map[string]any{
+		"maxConcurrency": prometheusQueryMaxConcurrency,
+		"maxSamples":     budget / prometheusQueryMaxConcurrency / bytesPerSample,
+	}
+}
+
+// prometheusMemoryLimitMi is Prometheus' memory limit, see prometheusResources.
+func prometheusMemoryLimitMi(wc *benchv1alpha1.WorkloadCluster) int {
 	limitMi := 2048
 	if wc != nil {
 		for _, pool := range wc.Spec.WorkerPools {
@@ -376,10 +409,7 @@ func prometheusResources(wc *benchv1alpha1.WorkloadCluster) map[string]any {
 			break
 		}
 	}
-	return map[string]any{
-		"requests": map[string]any{"cpu": "250m", "memory": fmt.Sprintf("%dMi", limitMi/2)},
-		"limits":   map[string]any{"memory": fmt.Sprintf("%dMi", limitMi)},
-	}
+	return limitMi
 }
 
 const relabelTargetLabel = "targetLabel"

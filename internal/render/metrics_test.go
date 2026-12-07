@@ -315,4 +315,8 @@ func TestPrometheusResourcesFollowMonitoringPool(t *testing.T) {
 	if !strings.Contains(string(values.Raw), `"retentionSize":"87040MB"`) || !strings.Contains(string(values.Raw), `"memory":"4915Mi"`) {
 		t.Errorf("values missing resources/retentionSize: %s", values.Raw)
 	}
+	// Half of 4915Mi across 4 queries at 16 bytes per sample.
+	if !strings.Contains(string(values.Raw), `"query":{"maxConcurrency":4,"maxSamples":40263680}`) {
+		t.Errorf("values missing query limits: %s", values.Raw)
+	}
 }
