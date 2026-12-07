@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
@@ -167,7 +168,9 @@ func (r *WorkloadClusterReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			return ctrl.Result{RequeueAfter: 15 * time.Second}, nil
 		}
 	}
-	return ctrl.Result{}, nil
+	// Nothing watches the workload cluster's pods, so recheck periodically
+	// for add-ons that broke after installing (crashLoopingPods).
+	return ctrl.Result{RequeueAfter: 2 * time.Minute}, nil
 }
 
 // applyClusterObjects applies the Cluster API objects that make up the
@@ -509,7 +512,12 @@ func (r *WorkloadClusterReconciler) ensurePrometheus(ctx context.Context, wc *be
 	}
 	wc.Status.PrometheusURL = fmt.Sprintf("http://%s:%d", nodeIP, render.PrometheusNodePort)
 	wc.Status.AlertmanagerURL = fmt.Sprintf("http://%s:%d", nodeIP, render.AlertmanagerNodePort)
-	return nil
+	// A crashing Prometheus can't alert about itself, so report it here.
+	sel, err := labels.Parse("app.kubernetes.io/name in (prometheus,alertmanager)")
+	if err != nil {
+		return err
+	}
+	return crashLoopingPods(ctx, remoteClient, render.ObservabilityNamespace, client.MatchingLabelsSelector{Selector: sel})
 }
 
 // ensureClusterAutoscaler installs cluster-autoscaler (kubernetes.github.io/

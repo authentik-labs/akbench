@@ -2,10 +2,12 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -16,6 +18,32 @@ import (
 	benchv1alpha1 "github.com/authentik-labs/akbench/api/v1alpha1"
 	"github.com/authentik-labs/akbench/internal/render"
 )
+
+// crashLoopingPods reports the first container in namespace's pods matching
+// selector that's in CrashLoopBackOff, with why it last died. A HelmRelease
+// stays Ready after install whatever its pods do later, and some pods (the
+// Prometheus/Alertmanager StatefulSets prometheus-operator creates) aren't
+// even the chart's own, so this is the only way such a crash shows up in
+// status.addons.
+func crashLoopingPods(ctx context.Context, remote client.Client, namespace string, selector client.MatchingLabelsSelector) error {
+	var pods corev1.PodList
+	if err := remote.List(ctx, &pods, client.InNamespace(namespace), selector); err != nil {
+		return fmt.Errorf("list pods: %w", err)
+	}
+	for _, pod := range pods.Items {
+		for _, cs := range pod.Status.ContainerStatuses {
+			if cs.State.Waiting == nil || cs.State.Waiting.Reason != "CrashLoopBackOff" {
+				continue
+			}
+			msg := fmt.Sprintf("pod %s container %s is in CrashLoopBackOff (%d restarts)", pod.Name, cs.Name, cs.RestartCount)
+			if t := cs.LastTerminationState.Terminated; t != nil {
+				msg += ", last terminated: " + t.Reason
+			}
+			return errors.New(msg)
+		}
+	}
+	return nil
+}
 
 // addonState works out an add-on's status after its ensure func ran: the
 // ensure error decides it if there was one, otherwise the add-on's

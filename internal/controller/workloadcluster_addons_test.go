@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -153,5 +155,38 @@ func TestMigrateLegacyAddonHelmRelease(t *testing.T) {
 	r, wc = addonFixture(t)
 	if err := r.migrateLegacyAddonHelmRelease(t.Context(), wc, "flannel"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCrashLoopingPods(t *testing.T) {
+	pod := func(name, app, waiting string) *corev1.Pod {
+		p := &corev1.Pod{Name: name, Namespace: "observability", Labels: map[string]string{"app.kubernetes.io/name": app}}
+		cs := corev1.ContainerStatus{Name: app, RestartCount: 7,
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled"}}}
+		if waiting != "" {
+			cs.State.Waiting = &corev1.ContainerStateWaiting{Reason: waiting}
+		}
+		p.Status.ContainerStatuses = []corev1.ContainerStatus{cs}
+		return p
+	}
+	sel, err := labels.Parse("app.kubernetes.io/name in (prometheus,alertmanager)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	selector := client.MatchingLabelsSelector{Selector: sel}
+
+	healthy := fake.NewClientBuilder().WithObjects(pod("prometheus-0", "prometheus", ""), pod("grafana-0", "grafana", "CrashLoopBackOff")).Build()
+	if err := crashLoopingPods(t.Context(), healthy, "observability", selector); err != nil {
+		t.Fatalf("healthy: unexpected error %v", err)
+	}
+
+	crashing := fake.NewClientBuilder().WithObjects(pod("prometheus-0", "prometheus", "CrashLoopBackOff")).Build()
+	err = crashLoopingPods(t.Context(), crashing, "observability", selector)
+	want := "pod prometheus-0 container prometheus is in CrashLoopBackOff (7 restarts), last terminated: OOMKilled"
+	if err == nil || err.Error() != want {
+		t.Fatalf("crashing: got %v, want %q", err, want)
+	}
+	if state, msg := (&WorkloadClusterReconciler{}).addonState(t.Context(), nil, "", err); state != benchv1alpha1.AddonFailed || msg != want {
+		t.Fatalf("addonState: got %s %q", state, msg)
 	}
 }
