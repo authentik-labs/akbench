@@ -68,8 +68,8 @@ type TestCaseReconciler struct {
 // +kubebuilder:rbac:groups=bench.goauthentik.io,resources=workloadclusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=core,resources=services,verbs=get;list;watch;create;update
-// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch;create;update
+// +kubebuilder:rbac:groups=core,resources=services,verbs=get;list;watch;create;update;delete
+// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch;create;update;delete
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create
 
 func (r *TestCaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -656,8 +656,9 @@ func (r *TestCaseReconciler) reconcileStopped(ctx context.Context, tc *benchv1al
 	return ctrl.Result{}, nil
 }
 
-// stopAllBurnDeployments deletes this TestCase's Burn Deployments on every
-// cluster it may have left one on, returning pending when a cluster it is
+// stopAllBurnDeployments deletes this TestCase's Burn Deployments - and, once
+// it is archived or deleted, its test dependencies - on every cluster it may
+// have left one on, returning pending when a cluster it is
 // known to have used couldn't be reached and giveUp is false.
 func (r *TestCaseReconciler) stopAllBurnDeployments(ctx context.Context, tc *benchv1alpha1.TestCase, giveUp bool) (bool, error) {
 	log := logf.FromContext(ctx)
@@ -670,6 +671,11 @@ func (r *TestCaseReconciler) stopAllBurnDeployments(ctx context.Context, tc *ben
 		rc, _, err := resolveRunnerClient(ctx, r.Tracker, r.Client, tc.Namespace, nil, corev1.LocalObjectReference{Name: cluster.name})
 		if err == nil {
 			err = r.cleanupStaleBurnDeployments(ctx, rc, tc, nil)
+		}
+		// An archived TestCase never runs again until unarchived, which
+		// recreates its dependencies.
+		if err == nil && (tc.Spec.Archived || !tc.DeletionTimestamp.IsZero()) {
+			err = deleteDependencies(ctx, rc, tc)
 		}
 		if err == nil {
 			continue

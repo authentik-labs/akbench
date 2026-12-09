@@ -18,7 +18,7 @@ import (
 // run and caching them so re-runs don't rotate them. Returns the value
 // (existing or newly generated) so callers that need it in plaintext (e.g.
 // to also set a matching bundled-postgres password) can use it directly.
-func ensureRandomSecret(ctx context.Context, c client.Client, key types.NamespacedName, dataKey string, byteLen int) (string, error) {
+func ensureRandomSecret(ctx context.Context, c client.Client, key types.NamespacedName, dataKey string, byteLen int, labels map[string]string) (string, error) {
 	var existing corev1.Secret
 	err := c.Get(ctx, key, &existing)
 	if err == nil {
@@ -43,7 +43,7 @@ func ensureRandomSecret(ctx context.Context, c client.Client, key types.Namespac
 		return "", err
 	}
 	sec := &corev1.Secret{
-		Name: key.Name, Namespace: key.Namespace,
+		Name: key.Name, Namespace: key.Namespace, Labels: labels,
 		StringData: map[string]string{dataKey: value},
 	}
 	if err := c.Create(ctx, sec); err != nil {

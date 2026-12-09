@@ -47,7 +47,7 @@ func OIDCTestClientRootURL(tc *benchv1alpha1.TestCase, deploymentName, namespace
 // internal/controller/testdeps.go) - both sides are driven from the same
 // values so they can never drift.
 func OIDCTestClientDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace, issuerURL, clientID, clientSecret string) *appsv1.Deployment {
-	return dependencyDeployment(OIDCTestClientName(tc, deploymentName), namespace, "oidc-test-client", OIDCTestClientImage, OIDCTestClientPort, "/health", []corev1.EnvVar{
+	return dependencyDeployment(tc, OIDCTestClientName(tc, deploymentName), namespace, "oidc-test-client", OIDCTestClientImage, OIDCTestClientPort, "/health", []corev1.EnvVar{
 		{Name: "OIDC_CLIENT_ID", Value: clientID},
 		{Name: "OIDC_CLIENT_SECRET", Value: clientSecret},
 		{Name: "OIDC_PROVIDER", Value: issuerURL},
@@ -59,5 +59,5 @@ func OIDCTestClientDeployment(tc *benchv1alpha1.TestCase, deploymentName, namesp
 // OIDCTestClientService is the ClusterIP Service OIDC_ROOT_URL and the k6
 // oauth-oidc script both reach oidc-test-client through.
 func OIDCTestClientService(tc *benchv1alpha1.TestCase, deploymentName, namespace string) *corev1.Service {
-	return dependencyService(OIDCTestClientName(tc, deploymentName), namespace, OIDCTestClientPort)
+	return dependencyService(tc, OIDCTestClientName(tc, deploymentName), namespace, OIDCTestClientPort)
 }

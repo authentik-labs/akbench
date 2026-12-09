@@ -95,7 +95,7 @@ func DexIssuerURL(tc *benchv1alpha1.TestCase, deploymentName, namespace string) 
 // the provider's audience.
 func SAMLTestSPDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace, idpMetadataURL, entityID string) *appsv1.Deployment {
 	name := SAMLTestSPName(tc, deploymentName)
-	return dependencyDeployment(name, namespace, "saml-test-sp", SAMLTestSPImage, SAMLTestSPPort, "/health", []corev1.EnvVar{
+	return dependencyDeployment(tc, name, namespace, "saml-test-sp", SAMLTestSPImage, SAMLTestSPPort, "/health", []corev1.EnvVar{
 		{Name: "SP_BIND", Value: fmt.Sprintf("0.0.0.0:%d", SAMLTestSPPort)},
 		{Name: "SP_ROOT_URL", Value: ServiceURL(name, namespace, SAMLTestSPPort)},
 		{Name: "SP_ENTITY_ID", Value: entityID},
@@ -104,14 +104,14 @@ func SAMLTestSPDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace,
 }
 
 func SAMLTestSPService(tc *benchv1alpha1.TestCase, deploymentName, namespace string) *corev1.Service {
-	return dependencyService(SAMLTestSPName(tc, deploymentName), namespace, SAMLTestSPPort)
+	return dependencyService(tc, SAMLTestSPName(tc, deploymentName), namespace, SAMLTestSPPort)
 }
 
 // SAMLTestIdPDeployment renders saml-test-idp for one TestCase/deployment
 // pair. spMetadataURL is authentik's SAML source metadata.
 func SAMLTestIdPDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace, spMetadataURL string) *appsv1.Deployment {
 	name := SAMLTestIdPName(tc, deploymentName)
-	return dependencyDeployment(name, namespace, "saml-test-idp", SAMLTestIdPImage, SAMLTestIdPPort, "/health", []corev1.EnvVar{
+	return dependencyDeployment(tc, name, namespace, "saml-test-idp", SAMLTestIdPImage, SAMLTestIdPPort, "/health", []corev1.EnvVar{
 		{Name: "IDP_BIND", Value: fmt.Sprintf("0.0.0.0:%d", SAMLTestIdPPort)},
 		{Name: "IDP_ROOT_URL", Value: ServiceURL(name, namespace, SAMLTestIdPPort)},
 		{Name: "IDP_METADATA_URL", Value: spMetadataURL},
@@ -119,7 +119,7 @@ func SAMLTestIdPDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace
 }
 
 func SAMLTestIdPService(tc *benchv1alpha1.TestCase, deploymentName, namespace string) *corev1.Service {
-	return dependencyService(SAMLTestIdPName(tc, deploymentName), namespace, SAMLTestIdPPort)
+	return dependencyService(tc, SAMLTestIdPName(tc, deploymentName), namespace, SAMLTestIdPPort)
 }
 
 // DexConfig renders dex's config: in-memory storage, its password DB with
@@ -155,7 +155,7 @@ staticPasswords:
 func DexConfigSecret(tc *benchv1alpha1.TestCase, deploymentName, namespace, config string) *corev1.Secret {
 	return &corev1.Secret{
 		Kind: kindSecret, APIVersion: apiVersionV1,
-		Name: DexName(tc, deploymentName) + "-config", Namespace: namespace,
+		Name: DexName(tc, deploymentName) + "-config", Namespace: namespace, Labels: DependencyLabels(tc),
 		StringData: map[string]string{dexConfigKey: config},
 	}
 }
@@ -165,7 +165,7 @@ func DexConfigSecret(tc *benchv1alpha1.TestCase, deploymentName, namespace, conf
 // change rolls the pod (dex doesn't reload its config file).
 func DexDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace, config string) *appsv1.Deployment {
 	name := DexName(tc, deploymentName)
-	dep := dependencyDeployment(name, namespace, "dex", DexImage, DexPort, "/dex/.well-known/openid-configuration", nil)
+	dep := dependencyDeployment(tc, name, namespace, "dex", DexImage, DexPort, "/dex/.well-known/openid-configuration", nil)
 	sum := sha256.Sum256([]byte(config))
 	dep.Spec.Template.Annotations = map[string]string{annotationConfigHash: hex.EncodeToString(sum[:])}
 	pod := &dep.Spec.Template.Spec
@@ -179,16 +179,23 @@ func DexDeployment(tc *benchv1alpha1.TestCase, deploymentName, namespace, config
 }
 
 func DexService(tc *benchv1alpha1.TestCase, deploymentName, namespace string) *corev1.Service {
-	return dependencyService(DexName(tc, deploymentName), namespace, DexPort)
+	return dependencyService(tc, DexName(tc, deploymentName), namespace, DexPort)
+}
+
+// DependencyLabels marks every object a test dependency is made of with the
+// TestCase it serves, so archiving or deleting that TestCase can find them
+// all on whichever cluster they run on.
+func DependencyLabels(tc *benchv1alpha1.TestCase) map[string]string {
+	return map[string]string{benchv1alpha1.LabelDependencyOf: tc.Name}
 }
 
 // dependencyDeployment is the single-replica, single-container Deployment
 // every test dependency runs as, selected by app=<name>.
-func dependencyDeployment(name, namespace, container, image string, port int32, readinessPath string, env []corev1.EnvVar) *appsv1.Deployment {
+func dependencyDeployment(tc *benchv1alpha1.TestCase, name, namespace, container, image string, port int32, readinessPath string, env []corev1.EnvVar) *appsv1.Deployment {
 	labels := map[string]string{labelKeyApp: name}
 	return &appsv1.Deployment{
 		Kind: kindDeployment, APIVersion: apiVersionAppsV1,
-		Name: name, Namespace: namespace, Labels: labels,
+		Name: name, Namespace: namespace, Labels: DependencyLabels(tc),
 		Spec: appsv1.DeploymentSpec{
 			Replicas: new(int32(1)),
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
@@ -211,10 +218,10 @@ func dependencyDeployment(name, namespace, container, image string, port int32, 
 }
 
 // dependencyService is the ClusterIP Service in front of dependencyDeployment.
-func dependencyService(name, namespace string, port int32) *corev1.Service {
+func dependencyService(tc *benchv1alpha1.TestCase, name, namespace string, port int32) *corev1.Service {
 	return &corev1.Service{
 		Kind: kindService, APIVersion: apiVersionV1,
-		Name: name, Namespace: namespace,
+		Name: name, Namespace: namespace, Labels: DependencyLabels(tc),
 		Spec: corev1.ServiceSpec{
 			Selector: map[string]string{labelKeyApp: name},
 			Ports: []corev1.ServicePort{

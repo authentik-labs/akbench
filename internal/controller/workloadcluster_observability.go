@@ -208,7 +208,7 @@ func (r *WorkloadClusterReconciler) ensureGrafana(ctx context.Context, wc *bench
 	// see render.GrafanaAdminSecretName's own doc comment.
 	if _, err := ensureRandomSecret(ctx, r.Client,
 		types.NamespacedName{Name: render.GrafanaAdminSecretName(wc), Namespace: wc.Namespace},
-		"password", 16); err != nil {
+		"password", 16, nil); err != nil {
 		return fmt.Errorf("ensure Grafana admin password: %w", err)
 	}
 	hr, err := render.GrafanaHelmRelease(wc)

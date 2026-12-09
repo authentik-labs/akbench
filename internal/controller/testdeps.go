@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"text/template"
@@ -12,6 +13,8 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -157,7 +160,7 @@ func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.C
 	if spec.HasDependency(benchv1alpha1.DependencyOIDCClient) {
 		secret, err := ensureRandomSecret(ctx, rc,
 			types.NamespacedName{Name: render.OIDCTestClientName(tc, deploymentName) + "-secret", Namespace: tc.Namespace},
-			"client-secret", 32)
+			"client-secret", 32, render.DependencyLabels(tc))
 		if err != nil {
 			return render.DependencyEndpoints{}, fmt.Errorf("ensure oauth client secret: %w", err)
 		}
@@ -182,7 +185,7 @@ func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.C
 	if spec.HasDependency(benchv1alpha1.DependencyOIDCIdP) {
 		secret, err := ensureRandomSecret(ctx, rc,
 			types.NamespacedName{Name: render.DexName(tc, deploymentName) + "-client-secret", Namespace: tc.Namespace},
-			"client-secret", 32)
+			"client-secret", 32, render.DependencyLabels(tc))
 		if err != nil {
 			return render.DependencyEndpoints{}, fmt.Errorf("ensure dex client secret: %w", err)
 		}
@@ -208,12 +211,12 @@ func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.C
 	if spec.HasDependency(benchv1alpha1.DependencyOAuthToken) {
 		// On rc, next to the k6 workload that reads them; named after the client.
 		secret, err := ensureRandomSecret(ctx, rc,
-			types.NamespacedName{Name: ids.oauthToken, Namespace: tc.Namespace}, render.OAuthClientSecretKey, 32)
+			types.NamespacedName{Name: ids.oauthToken, Namespace: tc.Namespace}, render.OAuthClientSecretKey, 32, render.DependencyLabels(tc))
 		if err != nil {
 			return render.DependencyEndpoints{}, fmt.Errorf("ensure oauth token client secret: %w", err)
 		}
 		exchangeSecret, err := ensureRandomSecret(ctx, rc,
-			types.NamespacedName{Name: ids.oauthExchange, Namespace: tc.Namespace}, render.OAuthClientSecretKey, 32)
+			types.NamespacedName{Name: ids.oauthExchange, Namespace: tc.Namespace}, render.OAuthClientSecretKey, 32, render.DependencyLabels(tc))
 		if err != nil {
 			return render.DependencyEndpoints{}, fmt.Errorf("ensure oauth exchange client secret: %w", err)
 		}
@@ -322,6 +325,12 @@ func applyDependencyObject(ctx context.Context, c client.Client, obj client.Obje
 	case err != nil:
 		return err
 	}
+	labels := existing.GetLabels()
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	maps.Copy(labels, obj.GetLabels())
+	existing.SetLabels(labels)
 	switch d := obj.(type) {
 	case *appsv1.Deployment:
 		e := existing.(*appsv1.Deployment)
@@ -338,4 +347,22 @@ func applyDependencyObject(ctx context.Context, c client.Client, obj client.Obje
 		return fmt.Errorf("applyDependencyObject: unsupported type %T", obj)
 	}
 	return c.Update(ctx, existing)
+}
+
+// deleteDependencies deletes every object ensureDependencies created for tc
+// on rc, found by render.DependencyLabels. Objects on a remote cluster have
+// no ownerReference, so nothing else would.
+func deleteDependencies(ctx context.Context, rc client.Client, tc *benchv1alpha1.TestCase) error {
+	opts := []client.ListOption{client.InNamespace(tc.Namespace), client.MatchingLabels(render.DependencyLabels(tc))}
+	for _, list := range []client.ObjectList{&appsv1.DeploymentList{}, &corev1.ServiceList{}, &corev1.SecretList{}} {
+		if err := rc.List(ctx, list, opts...); err != nil {
+			return err
+		}
+		if err := meta.EachListItem(list, func(o runtime.Object) error {
+			return client.IgnoreNotFound(rc.Delete(ctx, o.(client.Object)))
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

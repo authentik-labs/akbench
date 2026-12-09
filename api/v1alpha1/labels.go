@@ -19,4 +19,8 @@ const (
 	// LabelParent names the parent TestCase an AuthentikDeployment, child
 	// TestCase or extra-values ConfigMap was created for.
 	LabelParent = "bench.goauthentik.io/parent"
+	// LabelDependencyOf names the TestCase a test dependency (oidc-test-client,
+	// saml-test-sp, ... and their Services/Secrets) was created for. Separate
+	// from LabelTestCase, whose Deployments are all treated as k6 workloads.
+	LabelDependencyOf = "bench.goauthentik.io/dependency-of"
 )

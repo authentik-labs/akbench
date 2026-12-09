@@ -505,7 +505,7 @@ func (r *AuthentikDeploymentReconciler) Reconcile(ctx context.Context, req ctrl.
 	// AUTHENTIK_* env vars - existingSecret would silently drop all of those.
 	secretKey, err := ensureRandomSecret(ctx, rc,
 		types.NamespacedName{Name: topo.Name + "-authentik-config", Namespace: topo.Spec.Namespace},
-		"AUTHENTIK_SECRET_KEY", 32)
+		"AUTHENTIK_SECRET_KEY", 32, nil)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("ensure authentik secret key: %w", err)
 	}
@@ -660,7 +660,7 @@ func (r *AuthentikDeploymentReconciler) resolveEmbeddedPostgres(ctx context.Cont
 	// independently and would never agree.
 	pw, err := ensureRandomSecret(ctx, rc,
 		types.NamespacedName{Name: topo.Name + "-authentik-postgres", Namespace: topo.Spec.Namespace},
-		"password", 24)
+		"password", 24, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("ensure postgres password: %w", err)
 	}
