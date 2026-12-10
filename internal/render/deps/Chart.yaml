@@ -48,5 +48,5 @@ dependencies:
     version: 2.5.1
     repository: https://grafana.github.io/helm-charts
   - name: alloy
-    version: 1.16.0
+    version: 1.16.1
     repository: https://grafana.github.io/helm-charts
