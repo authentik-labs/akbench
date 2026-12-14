@@ -1,10 +1,25 @@
 import { api } from "../api";
 import { rangeChartOptions, useAvailableMetrics, useChartTheme } from "../components/MetricsChart";
-import { Alert, Empty, formatTimestamp, Loading, Page, Section, Table } from "../components/ui";
+import { toast } from "../components/Toast";
+import {
+    Alert,
+    confirmAndRun,
+    Empty,
+    errorMessage,
+    Field,
+    formatTimestamp,
+    Loading,
+    Page,
+    Section,
+    Table,
+    Wizard,
+    WizardStep,
+} from "../components/ui";
 import { colorFor, formatMetricValue, shortTag } from "../format";
-import { fetchReleases } from "../github";
-import { NightlyBenchmark, NightlyRun } from "../types";
+import { fetchLatestRelease, fetchReleases, k8sNameInput, k8sNameSegment } from "../github";
+import { AuthentikDeploymentSpec, NightlyBenchmark, NightlyRun } from "../types";
 import { useResource } from "../useResource";
+import { ClusterSelect, DeploymentSpecFields, emptySpec } from "./Deployments";
 
 // Every NightlyBenchmark's finished runs over time (its BenchmarkResults,
 // kept by the operator after Prometheus has long dropped the raw samples),
@@ -21,11 +36,88 @@ import {
 } from "chart.js";
 import { useMemo, useState } from "react";
 import { Line } from "react-chartjs-2";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 ChartJS.register(LinearScale, PointElement, LineElement, Legend, Tooltip);
 
 const DEFAULT_METRIC = "http_req_duration_p95";
+
+// api/v1alpha1/nightlybenchmark_types.go's annotations.
+const RUN_NOW = "bench.goauthentik.io/run-now";
+const RUN_RELEASE = "bench.goauthentik.io/run-release";
+
+// Helm's release name limit; a deployment's name is its release name.
+const MAX_DEPLOYMENT_NAME_LENGTH = 53;
+
+/** annotate asks the operator to start a run by setting one of its annotations. */
+async function annotate(name: string, key: string, value: string) {
+    const nb = await api.nightlyBenchmark(name);
+    await api.updateNightlyBenchmark(name, {
+        metadata: { annotations: { ...nb.metadata.annotations, [key]: value } },
+        spec: nb.spec,
+    });
+}
+
+/**
+ * RunActions starts a run outside the schedule: the branch's newest build
+ * right away, or a release (the baseline the reports compare against).
+ */
+function RunActions({ nb }: { nb: NightlyBenchmark }) {
+    const name = nb.metadata.name;
+    const pending = nb.metadata.annotations ?? {};
+    const [version, setVersion] = useState("");
+    const latest = useResource(() => fetchLatestRelease(), [], 0);
+    const release = version || latest.data || "";
+    if (RUN_NOW in pending || RUN_RELEASE in pending) {
+        return <p className="muted">Run requested, starts once none is active.</p>;
+    }
+    return (
+        <div className="row">
+            <button
+                type="button"
+                className="small"
+                onClick={() =>
+                    void confirmAndRun(
+                        {
+                            message: `Start a run of ${nb.spec.branch ?? "main"}'s newest build now, outside the schedule? It runs for ${nb.spec.duration ?? "8h"} and posts its report like any other.`,
+                            confirmLabel: "Run now",
+                        },
+                        () => annotate(name, RUN_NOW, ""),
+                        undefined,
+                        "Run requested",
+                    )
+                }
+            >
+                Run now
+            </button>
+            <input
+                aria-label="Release version"
+                style={{ width: "9em" }}
+                value={release}
+                placeholder="2026.12.0"
+                onChange={(e) => setVersion(e.target.value)}
+            />
+            <button
+                type="button"
+                className="small"
+                disabled={!release}
+                onClick={() =>
+                    void confirmAndRun(
+                        {
+                            message: `Run release ${release} through the same test? Later reports compare against it.`,
+                            confirmLabel: "Run release",
+                        },
+                        () => annotate(name, RUN_RELEASE, release),
+                        undefined,
+                        "Release run requested",
+                    )
+                }
+            >
+                Run release
+            </button>
+        </div>
+    );
+}
 
 type Release = { version: string; publishedAt: string };
 
@@ -223,6 +315,7 @@ function NightlySection({ nb, releases }: { nb: NightlyBenchmark; releases: Rele
             }
         >
             {results.error && <Alert>{results.error}</Alert>}
+            <RunActions nb={nb} />
             {active && (
                 <p>
                     Running <Link to={`/testcases/${active.testCase}`}>{active.testCase}</Link> (
@@ -286,20 +379,301 @@ export function NightlyPage() {
         <Page
             title="Nightly"
             subtitle="Each night's burn of the newest build, over time. Dashed lines are authentik releases."
+            actions={
+                <Link className="button primary" to="/nightly/new">
+                    New nightly benchmark
+                </Link>
+            }
         >
             {list.error && <Alert>{list.error}</Alert>}
             {!list.data ? (
                 <Loading />
             ) : list.data.length === 0 ? (
                 <Empty>
-                    No NightlyBenchmarks yet - see
-                    config/samples/bench_v1alpha1_nightlybenchmark.yaml.
+                    No nightly benchmarks yet. <Link to="/nightly/new">Create one</Link>.
                 </Empty>
             ) : (
                 list.data.map((nb) => (
                     <NightlySection key={nb.metadata.name} nb={nb} releases={releases.data ?? []} />
                 ))
             )}
+        </Page>
+    );
+}
+
+/** NightlyCreatePage is the form for a new NightlyBenchmark. */
+export function NightlyCreatePage() {
+    const navigate = useNavigate();
+    const templates = useResource(() => api.testCaseTemplates(), [], 0);
+
+    const [name, setName] = useState("nightly");
+    const [branch, setBranch] = useState("main");
+    const [startTime, setStartTime] = useState("22:00");
+    const [timeZone, setTimeZone] = useState(
+        () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    );
+    const [duration, setDuration] = useState("8h");
+
+    const [spec, setSpec] = useState<AuthentikDeploymentSpec>(emptySpec());
+    const [extraValuesYAML, setExtraValuesYAML] = useState("");
+    const patch = (changes: Partial<AuthentikDeploymentSpec>) =>
+        setSpec((current) => ({ ...current, ...changes }));
+
+    const [selectedTemplates, setSelectedTemplates] = useState(["mixed-usage"]);
+    const toggleTemplate = (t: string) =>
+        setSelectedTemplates((current) =>
+            current.includes(t) ? current.filter((x) => x !== t) : [...current, t],
+        );
+    const [vus, setVus] = useState(16);
+    const [rate, setRate] = useState("");
+    const [seed, setSeed] = useState(1);
+    const [flow, setFlow] = useState("default-authentication-flow");
+
+    const [webhook, setWebhook] = useState("");
+    const [error, setError] = useState<string>();
+    const [saving, setSaving] = useState(false);
+
+    // A night's deployments are <name>-<yyyymmdd>-<branch>-<template>, a
+    // release run's <name>-<version>-release-<template>
+    // (TestCase.ChildDeploymentName), with a version like 2026-12-10.
+    const longestTemplate = Math.max(0, ...selectedTemplates.map((t) => t.length));
+    const deploymentNameLength =
+        name.length +
+        Math.max(8 + k8sNameSegment(branch).length, 10 + "release".length) +
+        3 +
+        longestTemplate;
+
+    async function submit() {
+        setSaving(true);
+        setError(undefined);
+        try {
+            await api.createNightlyBenchmark({
+                metadata: { name },
+                spec: {
+                    startTime,
+                    timeZone,
+                    duration,
+                    branch,
+                    testCase: {
+                        profile: "Burn",
+                        templates: selectedTemplates,
+                        vus,
+                        rate: rate ? Number(rate) : undefined,
+                        seed,
+                        flow,
+                        deployment: spec,
+                        extraValues: extraValuesYAML.trim() ? extraValuesYAML : undefined,
+                    },
+                },
+            });
+        } catch (err) {
+            setError(errorMessage(err));
+            setSaving(false);
+            return;
+        }
+        if (webhook.trim()) {
+            try {
+                await api.setSlackWebhook(name, webhook.trim());
+            } catch (err) {
+                // The NightlyBenchmark exists by now; say so rather than
+                // leaving the form to be submitted again.
+                toast.error(
+                    `Created ${name}, but saving the Slack webhook failed: ${errorMessage(err)}`,
+                );
+                navigate("/nightly");
+                return;
+            }
+        }
+        toast.success(`Created nightly benchmark ${name}`);
+        navigate("/nightly");
+    }
+
+    const steps: WizardStep[] = [
+        {
+            label: "Schedule",
+            validate: () =>
+                !name ? "Enter a name" : !branch.trim() ? "Enter a branch" : undefined,
+            body: (
+                <div className="fields">
+                    <Field
+                        label="Name"
+                        help="Each night's test case and deployments are named after it"
+                    >
+                        <input
+                            required
+                            value={name}
+                            onChange={(e) => setName(k8sNameInput(e.target.value))}
+                        />
+                    </Field>
+                    <Field
+                        label="Branch"
+                        help="On goauthentik/authentik; each night runs its newest published build"
+                    >
+                        <input
+                            required
+                            value={branch}
+                            onChange={(e) => setBranch(e.target.value)}
+                        />
+                    </Field>
+                    <Field label="Start time">
+                        <input
+                            type="time"
+                            required
+                            value={startTime}
+                            onChange={(e) => setStartTime(e.target.value)}
+                        />
+                    </Field>
+                    <Field label="Time zone" help="IANA name, e.g. Europe/Berlin">
+                        <input
+                            required
+                            value={timeZone}
+                            onChange={(e) => setTimeZone(e.target.value)}
+                        />
+                    </Field>
+                    <Field label="Duration" help="How long the load runs each night, e.g. 8h">
+                        <input
+                            required
+                            value={duration}
+                            onChange={(e) => setDuration(e.target.value)}
+                        />
+                    </Field>
+                </div>
+            ),
+        },
+        {
+            label: "Deployment",
+            validate: () =>
+                !spec.clusterRef?.name
+                    ? "Pick a cluster"
+                    : deploymentNameLength > MAX_DEPLOYMENT_NAME_LENGTH
+                      ? `Deployment names would be ${deploymentNameLength} characters, over Helm's ${MAX_DEPLOYMENT_NAME_LENGTH} - shorten the name or branch.`
+                      : undefined,
+            body: (
+                <>
+                    <p className="muted">
+                        Every night gets a fresh deployment with these settings, deleted when the
+                        next night starts.
+                    </p>
+                    <div className="fields">
+                        <Field label="Cluster">
+                            <ClusterSelect
+                                value={spec.clusterRef?.name}
+                                onChange={(cluster) => patch({ clusterRef: { name: cluster } })}
+                            />
+                        </Field>
+                    </div>
+                    <DeploymentSpecFields
+                        spec={spec}
+                        patch={patch}
+                        extraValuesYAML={extraValuesYAML}
+                        onExtraValuesChange={setExtraValuesYAML}
+                        showImage={false}
+                    />
+                </>
+            ),
+        },
+        {
+            label: "Load",
+            validate: () =>
+                selectedTemplates.length === 0 ? "Pick at least one template" : undefined,
+            body: (
+                <div className="fields">
+                    <div className="field wide">
+                        <span id="templates-label">Templates</span>
+                        <div className="checklist" role="group" aria-labelledby="templates-label">
+                            {(templates.data ?? []).map((t) => (
+                                <label key={t.metadata.name}>
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedTemplates.includes(t.metadata.name)}
+                                        onChange={() => toggleTemplate(t.metadata.name)}
+                                    />
+                                    <span className="mono">{t.metadata.name}</span>
+                                    {t.spec.description && (
+                                        <span className="meta">{t.spec.description}</span>
+                                    )}
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+                    <Field label="Virtual users">
+                        <input
+                            type="number"
+                            min={1}
+                            value={vus}
+                            onChange={(e) => setVus(Number(e.target.value))}
+                        />
+                    </Field>
+                    <Field
+                        label="Rate"
+                        help="Iterations per second, so every build gets the same load; empty runs the VUs flat out"
+                    >
+                        <input
+                            type="number"
+                            min={1}
+                            value={rate}
+                            onChange={(e) => setRate(e.target.value)}
+                        />
+                    </Field>
+                    <Field label="Seed" help="Fixed, so every night replays the same sequence">
+                        <input
+                            type="number"
+                            min={0}
+                            value={seed}
+                            onChange={(e) => setSeed(Number(e.target.value))}
+                        />
+                    </Field>
+                    <Field label="Flow slug">
+                        <input value={flow} onChange={(e) => setFlow(e.target.value)} />
+                    </Field>
+                </div>
+            ),
+        },
+        {
+            label: "Report",
+            validate: () =>
+                webhook.trim() && !webhook.trim().startsWith("https://hooks.slack.com/")
+                    ? "Enter a Slack incoming webhook URL (https://hooks.slack.com/...)"
+                    : undefined,
+            body: (
+                <>
+                    <div className="fields">
+                        <Field
+                            label="Slack webhook URL"
+                            help="Optional. Each morning's report is posted here; stored in a Secret, never shown again"
+                        >
+                            <input
+                                type="password"
+                                autoComplete="off"
+                                value={webhook}
+                                placeholder="https://hooks.slack.com/services/..."
+                                onChange={(e) => setWebhook(e.target.value)}
+                            />
+                        </Field>
+                    </div>
+                    <p className="muted">
+                        Every night at {startTime} ({timeZone}), <code>{name || "…"}</code> burns
+                        the newest build of <code>{branch}</code> for {duration} with{" "}
+                        {selectedTemplates.join(", ") || "…"}, then compares it with the previous
+                        night, this and last week&apos;s best and the latest release run.
+                    </p>
+                </>
+            ),
+        },
+    ];
+
+    return (
+        <Page
+            title="New nightly benchmark"
+            subtitle="Burn-test a branch's newest build every night."
+        >
+            <Wizard
+                steps={steps}
+                saving={saving}
+                submitLabel="Create nightly benchmark"
+                error={error}
+                onSubmit={() => void submit()}
+            />
         </Page>
     );
 }

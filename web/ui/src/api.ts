@@ -165,6 +165,20 @@ export const api = {
     clusterNodes: (name: string) => request<ClusterNodes>(`/api/v1/clusters/${seg(name)}/nodes`),
     nightlyBenchmarks: () =>
         request<List<NightlyBenchmark>>("/api/v1/nightlybenchmarks").then((r) => r.items ?? []),
+    nightlyBenchmark: (name: string) =>
+        request<NightlyBenchmark>(`/api/v1/nightlybenchmarks/${seg(name)}`),
+    createNightlyBenchmark: (obj: ObjectInput<NightlyBenchmark["spec"]>) =>
+        request<NightlyBenchmark>("/api/v1/nightlybenchmarks", json("POST", obj)),
+    updateNightlyBenchmark: (
+        name: string,
+        obj: {
+            metadata?: { annotations?: Record<string, string> };
+            spec: NightlyBenchmark["spec"];
+        },
+    ) => request<NightlyBenchmark>(`/api/v1/nightlybenchmarks/${seg(name)}`, json("PUT", obj)),
+    // Write-only: stored in a Secret the NightlyBenchmark owns (internal/api/nightly.go).
+    setSlackWebhook: (name: string, url: string) =>
+        request<void>(`/api/v1/nightlybenchmarks/${seg(name)}/slack-webhook`, json("PUT", { url })),
     benchmarkResults: (nightly: string) =>
         request<List<BenchmarkResult>>(
             `/api/v1/benchmarkresults?labelSelector=${seg(`bench.goauthentik.io/nightly-benchmark=${nightly}`)}`,

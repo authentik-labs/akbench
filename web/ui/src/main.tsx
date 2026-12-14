@@ -194,6 +194,11 @@ const router = createBrowserRouter([
                 element: page(() => import("./pages/Alerts"), "AlertsPage"),
             },
             { path: "nightly", handle: t("Nightly"), element: page(nightly, "NightlyPage") },
+            {
+                path: "nightly/new",
+                handle: t("New nightly benchmark"),
+                element: page(nightly, "NightlyCreatePage"),
+            },
             { path: "grafana", handle: t("Grafana"), element: page(grafana, "GrafanaPage") },
             {
                 path: "grafana/:cluster/*",

@@ -236,6 +236,7 @@ func (s *Server) Router() http.Handler {
 
 			r.Get("/deployments/{name}/extra-values", s.getExtraValues)
 			r.Put("/deployments/{name}/extra-values", s.putExtraValues)
+			r.Put("/nightlybenchmarks/{name}/slack-webhook", s.putSlackWebhook)
 			r.Get("/deployments/{name}/helm-values", s.getHelmValues)
 			r.Post("/deployments/{name}/sql", s.runSQL)
 			r.Get("/deployments/{name}/rollout", s.getRollout)

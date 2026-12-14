@@ -92,7 +92,11 @@ What each component does.
   through the same test (the report's release baseline);
   `bench.goauthentik.io/run-now` starts an unscheduled run, which with a
   short `spec.duration` tries out the whole flow. The UI's Nightly page
-  charts the history with authentik's releases marked.
+  creates them (storing the Slack webhook through
+  `PUT /nightlybenchmarks/{name}/slack-webhook`, which only accepts
+  `https://hooks.slack.com/` URLs), sets those annotations from its "Run
+  now"/"Run release" buttons, and charts the history with authentik's
+  releases marked.
 - **`TestRunReconciler`**: executes one bounded `Quick` run as a k6 `Job`,
   tracks it to completion, and posts start/completion Grafana annotations to
   whichever Grafana `WorkloadClusterReconciler` installed for the target

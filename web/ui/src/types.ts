@@ -257,6 +257,7 @@ export interface NightlyBenchmark {
         duration?: string;
         branch?: string;
         testCase: TestCaseSpec;
+        slackWebhookSecretRef?: { name: string; key: string };
     };
     status?: {
         conditions?: Condition[];
