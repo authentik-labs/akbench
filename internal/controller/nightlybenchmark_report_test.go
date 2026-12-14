@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -49,20 +50,47 @@ func TestNightlyReport(t *testing.T) {
 	nb.Spec.Branch = "main"
 	nb.Spec.Duration.Duration = 8 * time.Hour
 
-	got := nightlyReport(nb, run, earlier, time.UTC, reportMetrics())
-	for _, want := range []string{
-		"main @ `0123456`",
-		"vs prev",
-		"vs 2026.12.0",
-		"8h burn",
-		"CPU avg (server)                   1.50        +0.0%",
-		"Memory max (server)              1024Mi        +0.0%",
-		"HTTP requests/s                   100.0        -9.1%        -9.1%       -16.7%        +0.0%",
-		":red_circle: mixed-usage HTTP requests/s: -9.1% vs prev, -9.1% vs this wk, -16.7% vs last wk\n",
-		":red_circle: mixed-usage Request duration p95: +11.1% vs prev, +11.1% vs this wk, +25.0% vs last wk\n",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("report missing %q:\n%s", want, got)
+	msg := nightlyReport(nb, run, earlier, time.UTC, reportMetrics())
+	if len(msg.Attachments) != 1 {
+		t.Fatalf("got %d attachments, want 1", len(msg.Attachments))
+	}
+	encode := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return string(b)
+	}
+	gotSummary := encode(msg.Attachments[0]) + msg.Text
+	if c := msg.Attachments[0].Color; c != slackRed {
+		t.Errorf("summary color = %s, want %s", c, slackRed)
+	}
+	for _, want := range []string{
+		"*nightly*: main @ `0123456` (`nightly`): :red_circle: 2 regressions",
+		`"type":"header","text":{"type":"plain_text","text":"nightly: main @ 0123456"}`,
+		"8h burn · vs prev, this wk, last wk, 2026.12.0",
+		":red_circle: *2 regressions*",
+		":red_circle: *mixed-usage* HTTP requests/s: *100.0* req/s\\n`-9.1%` prev · `-9.1%` this wk · `-16.7%` last wk · `+0.0%` 2026.12.0",
+		":red_circle: *mixed-usage* Request duration p95: *100.0ms*\\n`+11.1%` prev · `+11.1%` this wk · `+25.0%` last wk · `+0.0%` 2026.12.0",
+	} {
+		if !strings.Contains(gotSummary, want) {
+			t.Errorf("summary missing %q:\n%s", want, gotSummary)
+		}
+	}
+	// Unchanged metrics are left out.
+	for _, unchanged := range []string{"CPU avg (server)", "Memory max (server)"} {
+		if strings.Contains(gotSummary, unchanged) {
+			t.Errorf("report lists unchanged %q:\n%s", unchanged, gotSummary)
+		}
+	}
+}
+
+func TestNightlyReportNoResults(t *testing.T) {
+	nb := &benchv1alpha1.NightlyBenchmark{Name: "nightly"}
+	nb.Spec.Branch = "main"
+	run := benchv1alpha1.NightlyRun{TestCase: "nightly", Commit: "0123456789", Error: "boom"}
+	msg := nightlyReport(nb, run, nil, time.UTC, reportMetrics())
+	if len(msg.Attachments) != 1 || msg.Attachments[0].Color != slackRed || !strings.Contains(msg.Text, ":x: boom") {
+		t.Errorf("report = %+v", msg)
 	}
 }

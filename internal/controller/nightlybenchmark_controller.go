@@ -361,8 +361,8 @@ func (r *NightlyBenchmarkReconciler) notify(ctx context.Context, nb *benchv1alph
 		}
 	}
 	slices.SortFunc(earlier, func(a, b benchv1alpha1.NightlyRun) int { return a.ScheduledAt.Compare(b.ScheduledAt.Time) })
-	text := nightlyReport(nb, *run, earlier, loc, reportMetrics())
-	if err := r.postSlack(ctx, nb.Namespace, ref, text); err != nil {
+	msg := nightlyReport(nb, *run, earlier, loc, reportMetrics())
+	if err := r.postSlack(ctx, nb.Namespace, ref, msg); err != nil {
 		log.Error(err, "Failed to post nightly report to Slack", "testCase", run.TestCase)
 		r.Recorder.Event(nb, corev1.EventTypeWarning, "SlackFailed", err.Error())
 		return
@@ -370,7 +370,7 @@ func (r *NightlyBenchmarkReconciler) notify(ctx context.Context, nb *benchv1alph
 	log.Info("Posted nightly report to Slack", "testCase", run.TestCase)
 }
 
-func (r *NightlyBenchmarkReconciler) postSlack(ctx context.Context, namespace string, ref *corev1.SecretKeySelector, text string) error {
+func (r *NightlyBenchmarkReconciler) postSlack(ctx context.Context, namespace string, ref *corev1.SecretKeySelector, report slackMessage) error {
 	var secret corev1.Secret
 	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name}, &secret); err != nil {
 		return err
@@ -379,7 +379,7 @@ func (r *NightlyBenchmarkReconciler) postSlack(ctx context.Context, namespace st
 	if url == "" {
 		return fmt.Errorf("secret %s has no key %q", ref.Name, ref.Key)
 	}
-	body, err := json.Marshal(map[string]string{"text": text})
+	body, err := json.Marshal(report)
 	if err != nil {
 		return err
 	}
