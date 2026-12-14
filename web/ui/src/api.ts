@@ -6,6 +6,7 @@ import {
     Alert,
     AuthentikDeployment,
     AuthentikDeploymentSpec,
+    BenchmarkResult,
     Cluster,
     ClusterNodes,
     CompareResponse,
@@ -14,6 +15,7 @@ import {
     IncusProbe,
     Infrastructure,
     MonitoringMetric,
+    NightlyBenchmark,
     PodPlacement,
     PostgresMetric,
     RangeResponse,
@@ -115,7 +117,9 @@ export type ResourcePath =
     | "testcases"
     | "testcasetemplates"
     | "testruns"
-    | "workloadclusters";
+    | "workloadclusters"
+    | "nightlybenchmarks"
+    | "benchmarkresults";
 
 export interface AuthConfig {
     oidc?: { issuer: string; clientId: string; scopes: string[] };
@@ -159,6 +163,12 @@ export const api = {
     deprovisionCluster: (name: string) =>
         request<void>(`/api/v1/clusters/${seg(name)}`, { method: "DELETE" }),
     clusterNodes: (name: string) => request<ClusterNodes>(`/api/v1/clusters/${seg(name)}/nodes`),
+    nightlyBenchmarks: () =>
+        request<List<NightlyBenchmark>>("/api/v1/nightlybenchmarks").then((r) => r.items ?? []),
+    benchmarkResults: (nightly: string) =>
+        request<List<BenchmarkResult>>(
+            `/api/v1/benchmarkresults?labelSelector=${seg(`bench.goauthentik.io/nightly-benchmark=${nightly}`)}`,
+        ).then((r) => r.items ?? []),
     workloadClusters: () =>
         request<List<WorkloadCluster>>("/api/v1/workloadclusters").then((r) => r.items ?? []),
     workloadCluster: (name: string) =>

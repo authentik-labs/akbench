@@ -31,6 +31,8 @@ var resourceKinds = map[string]resourceKind{
 	"testcasetemplates": {kind: "TestCaseTemplate", listKind: "TestCaseTemplateList"},
 	"testruns":          {kind: "TestRun", listKind: "TestRunList"},
 	"workloadclusters":  {kind: "WorkloadCluster", listKind: "WorkloadClusterList"},
+	"nightlybenchmarks": {kind: "NightlyBenchmark", listKind: "NightlyBenchmarkList"},
+	"benchmarkresults":  {kind: "BenchmarkResult", listKind: "BenchmarkResultList"},
 }
 
 func (k resourceKind) gvk() schema.GroupVersionKind {

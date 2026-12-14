@@ -33,6 +33,7 @@ const navSections: NavSection[] = [
         label: "Analysis",
         items: [
             { to: "/compare", label: "Compare" },
+            { to: "/nightly", label: "Nightly" },
             { to: "/alerts", label: "Alerts" },
             { to: "/grafana", label: "Grafana" },
         ],

@@ -245,6 +245,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	if err := (&controller.NightlyBenchmarkReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorderFor("nightlybenchmark-controller"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "nightlybenchmark")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 
 	// Seeded with a plain, uncached client (the manager's own GetClient()

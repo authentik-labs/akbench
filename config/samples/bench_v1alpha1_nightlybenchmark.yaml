@@ -1,0 +1,38 @@
+apiVersion: bench.goauthentik.io/v1alpha1
+kind: NightlyBenchmark
+metadata:
+  labels:
+    app.kubernetes.io/name: authentik-bench
+    app.kubernetes.io/managed-by: kustomize
+  name: nightly
+spec:
+  # Every night at 22:00 Berlin time, burn main's newest build for 8 hours,
+  # then post the report to the webhook in the nightly-slack Secret.
+  # `kubectl annotate nightlybenchmark nightly bench.goauthentik.io/run-release=2026.12.0`
+  # runs a release through the same test, for the report to compare against.
+  # To try it out, set a short duration (e.g. 10m) and
+  # `kubectl annotate nightlybenchmark nightly bench.goauthentik.io/run-now=`
+  # to start a run right away.
+  startTime: "22:00"
+  timeZone: Europe/Berlin
+  duration: 8h
+  branch: main
+  slackWebhookSecretRef:
+    name: nightly-slack
+    key: url
+  testCase:
+    profile: Burn
+    templates:
+      - mixed-usage
+    seed: 1
+    vus: 16
+    deployment:
+      clusterRef:
+        name: workloadcluster-sample
+      namespace: ignored
+      server:
+        replicas: 2
+      worker:
+        replicas: 1
+      postgres:
+        mode: Embedded

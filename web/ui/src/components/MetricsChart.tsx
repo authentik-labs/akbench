@@ -95,7 +95,7 @@ export function useAvailableMetrics(testids: string[]): CompareMetric[] {
  * 'var(--muted)' silently falls back to black - so the values are read off
  * the document instead.
  */
-interface ChartTheme {
+export interface ChartTheme {
     text: string;
     muted: string;
     border: string;
@@ -122,7 +122,7 @@ function readChartTheme(dark: boolean): ChartTheme {
  * useChartTheme re-reads the theme whenever main.tsx flips
  * html[data-theme] (an OS light/dark switch), so open charts follow along.
  */
-function useChartTheme(): ChartTheme {
+export function useChartTheme(): ChartTheme {
     const dark = useDarkTheme();
     return useMemo(() => readChartTheme(dark), [dark]);
 }
@@ -133,7 +133,7 @@ function useChartTheme(): ChartTheme {
  * 'time' scale, which would need the date-fns adapter as an extra
  * dependency for a feature (calendar-aware ticks) nothing here needs.
  */
-function rangeChartOptions(
+export function rangeChartOptions(
     unit: string,
     showLegend: boolean,
     theme: ChartTheme,

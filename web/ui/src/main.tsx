@@ -40,6 +40,7 @@ const clusters = () => import("./pages/Clusters");
 const testRuns = () => import("./pages/TestRuns");
 const grafana = () => import("./pages/Grafana");
 const infrastructure = () => import("./pages/Infrastructure");
+const nightly = () => import("./pages/Nightly");
 
 const t = (title: RouteTitle) => ({ title });
 
@@ -192,6 +193,7 @@ const router = createBrowserRouter([
                 handle: t("Alerts"),
                 element: page(() => import("./pages/Alerts"), "AlertsPage"),
             },
+            { path: "nightly", handle: t("Nightly"), element: page(nightly, "NightlyPage") },
             { path: "grafana", handle: t("Grafana"), element: page(grafana, "GrafanaPage") },
             {
                 path: "grafana/:cluster/*",

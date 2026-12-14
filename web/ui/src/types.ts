@@ -229,6 +229,49 @@ export interface TestCase {
     };
 }
 
+// api/v1alpha1/nightlybenchmark_types.go
+export interface NightlyRun {
+    testCase: string;
+    image: string;
+    tag: string;
+    commit?: string;
+    release?: string;
+    scheduledAt: string;
+    burnStartedAt?: string;
+    finishedAt?: string;
+    // One per template; values are decimal strings keyed by compare metric,
+    // resources' by cpu_min/avg/max and memory_min/avg/max.
+    results?: {
+        template: string;
+        values?: Record<string, string>;
+        resources?: { component: string; values?: Record<string, string> }[];
+    }[];
+    error?: string;
+}
+
+export interface NightlyBenchmark {
+    metadata: ObjectMeta;
+    spec: {
+        startTime?: string;
+        timeZone?: string;
+        duration?: string;
+        branch?: string;
+        testCase: TestCaseSpec;
+    };
+    status?: {
+        conditions?: Condition[];
+        phase?: string;
+        lastScheduleTime?: string;
+        active?: NightlyRun;
+    };
+}
+
+/** One finished NightlyBenchmark run, labeled with its NightlyBenchmark. */
+export interface BenchmarkResult {
+    metadata: ObjectMeta;
+    spec: NightlyRun;
+}
+
 /** isParent mirrors TestCase.IsParent: it drives child test cases, not deployments. */
 export function isParent(tc: TestCase): boolean {
     return (tc.spec.templates?.length ?? 0) > 0;

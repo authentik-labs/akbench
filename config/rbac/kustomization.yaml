@@ -22,6 +22,12 @@ resources:
 # default, aiding admins in cluster management. Those roles are
 # not used by the authentik-bench itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
+- benchmarkresult_admin_role.yaml
+- benchmarkresult_editor_role.yaml
+- benchmarkresult_viewer_role.yaml
+- nightlybenchmark_admin_role.yaml
+- nightlybenchmark_editor_role.yaml
+- nightlybenchmark_viewer_role.yaml
 - workloadcluster_admin_role.yaml
 - workloadcluster_editor_role.yaml
 - workloadcluster_viewer_role.yaml
