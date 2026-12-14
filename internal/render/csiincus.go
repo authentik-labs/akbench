@@ -149,7 +149,7 @@ func CSIIncusHelmRelease(wc *benchv1alpha1.WorkloadCluster, values *apiextension
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   csiIncusChartName,
 					Version: csiIncusChart.Version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      CSIIncusHelmRepositoryName,
 						Namespace: wc.Namespace,
