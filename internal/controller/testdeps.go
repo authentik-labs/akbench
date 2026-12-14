@@ -239,7 +239,7 @@ func (r *TestCaseReconciler) ensureDependencies(ctx context.Context, rc client.C
 
 	if spec.HasDependency(benchv1alpha1.DependencyOAuthPolicies) {
 		secret, err := ensureRandomSecret(ctx, rc,
-			types.NamespacedName{Name: ids.oauthPolicies, Namespace: tc.Namespace}, render.OAuthClientSecretKey, 32)
+			types.NamespacedName{Name: ids.oauthPolicies, Namespace: tc.Namespace}, render.OAuthClientSecretKey, 32, render.DependencyLabels(tc))
 		if err != nil {
 			return render.DependencyEndpoints{}, fmt.Errorf("ensure oauth policies client secret: %w", err)
 		}
