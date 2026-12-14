@@ -71,7 +71,7 @@ function login(trace: Trace, user: User, wrongPassword: boolean): boolean {
 // The pages an already-logged-in user's browser hits right after landing on
 // the user interface - authenticated by the session cookie login() left in
 // the jar.
-const browsePaths = ["/api/v3/core/users/me/", "/api/v3/core/applications/"];
+const browsePaths = ["/api/v3/core/users/me/", "/api/v3/core/applications/@accessible/"];
 
 function browse(trace: Trace): boolean {
     let ok = true;
