@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	benchv1alpha1 "github.com/authentik-labs/akbench/api/v1alpha1"
 	"github.com/authentik-labs/akbench/internal/render"
@@ -200,4 +203,57 @@ func (s *Server) listResourceMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, r, http.StatusOK, resp)
+}
+
+// ResourceSummary is one component's CPU (cores) and memory (bytes) use over
+// a window: cpu_min, cpu_avg, cpu_max, memory_min, memory_avg, memory_max.
+type ResourceSummary struct {
+	Component string
+	Values    map[string]float64
+}
+
+// resourceComponents are the components SummarizeResources reports, with
+// the extra cAdvisor matchers selecting each; "total" is every pod.
+func resourceComponents(deployment string) [][2]string {
+	pods := func(component string) string {
+		return fmt.Sprintf(", pod=~%q", regexp.QuoteMeta(render.AuthentikFullname(deployment))+"-"+component+"-.+")
+	}
+	return [][2]string{
+		{"total", ""},
+		{profileComponentServer, pods(profileComponentServer)},
+		{"worker", pods("worker")},
+		{"postgres", ", " + postgresContainers},
+	}
+}
+
+// SummarizeResources is the min, average and max of resourceMetrics, per
+// component, of testid's first deployment over the window ending at, from
+// one-minute samples. For the NightlyBenchmark reconciler, like Summarize.
+func SummarizeResources(ctx context.Context, c client.Client, httpClient *http.Client, namespace, testid string, window time.Duration, at time.Time) ([]ResourceSummary, error) {
+	s := &Server{client: readOnlyClient{c}, http: httpClient, cfg: Config{Namespace: namespace}}
+	targets := s.deploymentTargetsForTestID(ctx, testid)
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("no deployment found for %s", testid)
+	}
+	target := targets[0]
+	rangeSel := fmt.Sprintf("[%ds:1m]", int(window.Seconds()))
+	ts := strconv.FormatInt(at.Unix(), 10)
+	var out []ResourceSummary
+	for _, component := range resourceComponents(target.Deployment) {
+		summary := ResourceSummary{Component: component[0], Values: map[string]float64{}}
+		for _, key := range []string{metricCPU, metricMemory} {
+			query := fmt.Sprintf(resourceMetrics[key].Query, target.Namespace, "2m", component[1])
+			for _, agg := range []string{"min", "avg", "max"} {
+				samples, err := s.promInstantMulti(ctx, target.PrometheusURL, agg+"_over_time(("+query+")"+rangeSel+")", ts)
+				if err != nil {
+					return nil, err
+				}
+				if len(samples) > 0 {
+					summary.Values[key+"_"+agg] = samples[0].Value
+				}
+			}
+		}
+		out = append(out, summary)
+	}
+	return out, nil
 }

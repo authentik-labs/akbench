@@ -24,7 +24,7 @@ BENCH_GROUP="bench.goauthentik.io"
 # Everything but WorkloadClusters, in owner-before-dependent order -
 # WorkloadClusters (and the whole CAPI tree under them) go through
 # `clusterctl move` instead.
-COPIED_KINDS=(testcasetemplates authentikdeployments testcases testruns)
+COPIED_KINDS=(testcasetemplates authentikdeployments nightlybenchmarks benchmarkresults testcases testruns)
 ALL_KINDS=(workloadclusters "${COPIED_KINDS[@]}")
 TARGET_OPERATOR_NS="authentik-bench"
 # The appliance's provider contract with the web UI (internal/appliance/providers.go).

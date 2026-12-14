@@ -7,6 +7,8 @@ resources:
 - bases/bench.goauthentik.io_testcasetemplates.yaml
 - bases/bench.goauthentik.io_testruns.yaml
 - bases/bench.goauthentik.io_workloadclusters.yaml
+- bases/bench.goauthentik.io_nightlybenchmarks.yaml
+- bases/bench.goauthentik.io_benchmarkresults.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

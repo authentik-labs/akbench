@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/prometheus/common/model"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	benchv1alpha1 "github.com/authentik-labs/akbench/api/v1alpha1"
 	"github.com/authentik-labs/akbench/internal/render"
@@ -481,53 +484,7 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 	resp := compareResponse{Window: window, Metrics: compareResponseMetrics(withCost)}
 	var errs promErrors
 	for _, id := range testids {
-		baseURLs := s.prometheusURLsForTestID(r.Context(), id)
-		selector := fmt.Sprintf("testid=%q", id)
-
-		rows := map[string]*CompareResult{}
-		var order []string
-		ensureRow := func(target string) *CompareResult {
-			row, ok := rows[target]
-			if !ok {
-				row = &CompareResult{TestID: id, Target: target, Values: map[string]float64{}}
-				rows[target] = row
-				order = append(order, target)
-			}
-			return row
-		}
-		for _, target := range s.compareTargetsForTestID(r.Context(), id) {
-			ensureRow(target)
-		}
-
-		for _, baseURL := range baseURLs {
-			for _, m := range compareMetrics {
-				samples, err := s.compareSamples(r.Context(), baseURL, m, selector, window, at)
-				if err != nil {
-					// The rest of this Prometheus' metrics would fail the
-					// same way; move on to the next one.
-					errs.add(id, baseURL, err)
-					break
-				}
-				errs.succeeded = true
-				for _, sample := range samples {
-					ensureRow(sample.Target).Values[m.Key] = sample.Value
-				}
-			}
-		}
-		// Not for a test whose own numbers could not be read: its
-		// Prometheus is the one the costs would wait on next.
-		if _, k6Failed := errs.byTestID[id]; withCost && !k6Failed {
-			s.addCostValues(r.Context(), id, rows, window, at, &errs)
-		}
-		if len(order) == 0 {
-			// Neither a known deployment nor any actual data: still emit one
-			// empty row for this testid rather than none, matching
-			// metricsRange's own fallback.
-			ensureRow("")
-		}
-		for _, target := range order {
-			resp.Results = append(resp.Results, *rows[target])
-		}
+		resp.Results = append(resp.Results, s.compareTestID(r.Context(), id, window, at, withCost, &errs)...)
 	}
 	if msg, failed := errs.failed(); failed {
 		writeError(w, r, http.StatusBadGateway, msg)
@@ -535,6 +492,86 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.Errors = errs.byTestID
 	writeJSON(w, r, http.StatusOK, resp)
+}
+
+// compareTestID is compare's rows for one testid, one per target.
+func (s *Server) compareTestID(ctx context.Context, id, window, at string, withCost bool, errs *promErrors) []CompareResult {
+	baseURLs := s.prometheusURLsForTestID(ctx, id)
+	selector := fmt.Sprintf("testid=%q", id)
+
+	rows := map[string]*CompareResult{}
+	var order []string
+	ensureRow := func(target string) *CompareResult {
+		row, ok := rows[target]
+		if !ok {
+			row = &CompareResult{TestID: id, Target: target, Values: map[string]float64{}}
+			rows[target] = row
+			order = append(order, target)
+		}
+		return row
+	}
+	for _, target := range s.compareTargetsForTestID(ctx, id) {
+		ensureRow(target)
+	}
+
+	for _, baseURL := range baseURLs {
+		for _, m := range compareMetrics {
+			samples, err := s.compareSamples(ctx, baseURL, m, selector, window, at)
+			if err != nil {
+				// The rest of this Prometheus' metrics would fail the
+				// same way; move on to the next one.
+				errs.add(id, baseURL, err)
+				break
+			}
+			errs.succeeded = true
+			for _, sample := range samples {
+				ensureRow(sample.Target).Values[m.Key] = sample.Value
+			}
+		}
+	}
+	// Not for a test whose own numbers could not be read: its
+	// Prometheus is the one the costs would wait on next.
+	if _, k6Failed := errs.byTestID[id]; withCost && !k6Failed {
+		s.addCostValues(ctx, id, rows, window, at, errs)
+	}
+	if len(order) == 0 {
+		// Neither a known deployment nor any actual data: still emit one
+		// empty row for this testid rather than none, matching
+		// metricsRange's own fallback.
+		ensureRow("")
+	}
+	results := make([]CompareResult, 0, len(order))
+	for _, target := range order {
+		results = append(results, *rows[target])
+	}
+	return results
+}
+
+// SummaryMetrics is the summary compare and Summarize report, cost aside.
+func SummaryMetrics() []CompareMetric {
+	return compareMetrics
+}
+
+// Summarize is compare's summary of testid over the window ending at, for
+// the operator's NightlyBenchmark reconciler, which keeps it once
+// Prometheus no longer does. Only reads TestCases, AuthentikDeployments and
+// WorkloadClusters through c.
+func Summarize(ctx context.Context, c client.Client, httpClient *http.Client, namespace, testid string, window time.Duration, at time.Time) ([]CompareResult, error) {
+	s := &Server{client: readOnlyClient{c}, http: httpClient, cfg: Config{Namespace: namespace}}
+	var errs promErrors
+	results := s.compareTestID(ctx, testid, fmt.Sprintf("%ds", int(window.Seconds())), strconv.FormatInt(at.Unix(), 10), false, &errs)
+	if msg, failed := errs.failed(); failed {
+		return nil, errors.New(msg)
+	}
+	return results, nil
+}
+
+// readOnlyClient gives Summarize's Server the client.WithWatch it expects;
+// nothing compare does watches.
+type readOnlyClient struct{ client.Client }
+
+func (readOnlyClient) Watch(context.Context, client.ObjectList, ...client.ListOption) (watch.Interface, error) {
+	return nil, errors.New("watch unsupported")
 }
 
 // compareSamples answers one metric of compare, from the recording rules

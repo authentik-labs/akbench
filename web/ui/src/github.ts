@@ -157,6 +157,17 @@ export async function fetchLatestRelease(): Promise<string> {
     return releaseVersion(release.tag_name);
 }
 
+/** fetchReleases returns the newest releases' versions and publish dates, newest first. */
+export async function fetchReleases(): Promise<{ version: string; publishedAt: string }[]> {
+    const releases =
+        await github<{ tag_name: string; published_at: string; prerelease: boolean }[]>(
+            "/releases?per_page=50",
+        );
+    return releases
+        .filter((r) => !r.prerelease)
+        .map((r) => ({ version: releaseVersion(r.tag_name), publishedAt: r.published_at }));
+}
+
 /** fetchBranchHead returns the sha of a branch's newest commit. */
 export async function fetchBranchHead(branch: string): Promise<string> {
     const res = await github<{ commit: { sha: string } }>(

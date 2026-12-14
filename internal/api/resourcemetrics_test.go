@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -229,5 +230,38 @@ func TestListResourceMetricsFallsBackToRecordedDeployment(t *testing.T) {
 	}
 	if !strings.Contains(gotQuery, `namespace="ak-gone"`) {
 		t.Errorf("query doesn't scope to the recorded namespace: %q", gotQuery)
+	}
+}
+
+func TestSummarizeResources(t *testing.T) {
+	var queries []string
+	prom := fakePrometheus(t, func(query string) (string, string, bool) {
+		queries = append(queries, query)
+		return "2", "", true
+	})
+	wc := &benchv1alpha1.WorkloadCluster{}
+	wc.Name = "wc1"
+	wc.Namespace = testNamespace
+	wc.Status.PrometheusURL = prom.URL
+	deployment := sampleDeployment("topo")
+	deployment.Spec.ClusterRef.Name = "wc1"
+	deployment.Spec.Namespace = "ak-topo"
+	tc := sampleTestCase("login-topo", "topo", benchv1alpha1.ProfileBurn)
+	_, c := newServer(t, Config{}, wc, deployment, tc)
+
+	got, err := SummarizeResources(t.Context(), c, http.DefaultClient, testNamespace, "login-topo", 8*time.Hour, time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got[1].Component != "server" || got[1].Values["memory_max"] != 2 || len(got[1].Values) != 6 {
+		t.Fatalf("got %+v", got)
+	}
+	for _, q := range queries {
+		if !strings.Contains(q, "[28800s:1m])") || strings.Contains(q, "%!") {
+			t.Errorf("query not over the window: %s", q)
+		}
+	}
+	if !strings.Contains(queries[6], `pod=~"topo-authentik-server-.+"`) || !strings.HasPrefix(queries[6], "min_over_time(") {
+		t.Errorf("server cpu min query = %s", queries[6])
 	}
 }

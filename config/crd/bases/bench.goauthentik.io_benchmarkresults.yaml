@@ -1,0 +1,149 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: benchmarkresults.bench.goauthentik.io
+spec:
+  group: bench.goauthentik.io
+  names:
+    kind: BenchmarkResult
+    listKind: BenchmarkResultList
+    plural: benchmarkresults
+    singular: benchmarkresult
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .metadata.labels.bench\.goauthentik\.io/nightly-benchmark
+      name: Nightly
+      type: string
+    - jsonPath: .spec.tag
+      name: Tag
+      type: string
+    - jsonPath: .spec.release
+      name: Release
+      type: string
+    - jsonPath: .spec.scheduledAt
+      name: Started
+      type: date
+    - jsonPath: .spec.error
+      name: Error
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          BenchmarkResult is the record of one finished NightlyBenchmark run, named
+          after its TestCase and labeled with LabelNightlyBenchmark. It has no
+          ownerReference, so results outlive the NightlyBenchmark that made them.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              NightlyRun is one night's run, or one release's. A finished one is kept as
+              a BenchmarkResult.
+            properties:
+              burnStartedAt:
+                description: burnStartedAt is when its load started.
+                format: date-time
+                type: string
+              commit:
+                description: commit is the branch commit a nightly run built from.
+                type: string
+              error:
+                description: error is why the run has no results.
+                type: string
+              finishedAt:
+                description: finishedAt is when its load was stopped.
+                format: date-time
+                type: string
+              image:
+                description: image and tag are the authentik build that ran.
+                type: string
+              release:
+                description: release is the version a release run (AnnotationRunRelease)
+                  ran.
+                type: string
+              results:
+                description: results are its summary, one per template, over the whole
+                  burn.
+                items:
+                  description: NightlyResult is one template's summary of a run.
+                  properties:
+                    resources:
+                      description: resources is the deployment's CPU and memory use
+                        over the run.
+                      items:
+                        description: |-
+                          NightlyResourceUsage is one component's summed CPU (cores) and memory
+                          (bytes) use over a run.
+                        properties:
+                          component:
+                            description: |-
+                              component is server, worker, postgres, or total (every pod of the
+                              deployment).
+                            type: string
+                          values:
+                            additionalProperties:
+                              type: string
+                            description: |-
+                              values maps cpu_min, cpu_avg, cpu_max, memory_min, memory_avg and
+                              memory_max (one-minute samples) to their value, formatted as a decimal
+                              number. A metric without data is absent.
+                            type: object
+                        required:
+                        - component
+                        type: object
+                      type: array
+                    template:
+                      type: string
+                    values:
+                      additionalProperties:
+                        type: string
+                      description: |-
+                        values maps the compare view's summary metrics (see /metrics/compare)
+                        to their value, formatted as a decimal number. A metric without data
+                        is absent.
+                      type: object
+                  required:
+                  - template
+                  type: object
+                type: array
+              scheduledAt:
+                description: scheduledAt is when the run was started.
+                format: date-time
+                type: string
+              tag:
+                type: string
+              testCase:
+                description: testCase is the parent TestCase the run created.
+                type: string
+            required:
+            - image
+            - scheduledAt
+            - tag
+            - testCase
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

@@ -73,6 +73,26 @@ What each component does.
 - **`TestCaseReconciler`**: `Burn` profile owns a self-healing k6
   `Deployment`; `Quick` profile just validates readiness (execution belongs
   to a `TestRun`). Mirrors the built-in k6 script into a `ConfigMap`.
+- **`NightlyBenchmarkReconciler`**: every night at `spec.startTime`
+  (`spec.timeZone`) creates a Burn parent `TestCase` (`<name>-<yyyymmdd>`,
+  from `spec.testCase`) running `spec.branch`'s newest published
+  dev-server build, k6-tagged `nightly`/`build`, with a seed fixed per
+  `NightlyBenchmark`. After `spec.duration` of load it archives it and
+  records the run as a `BenchmarkResult` (named after the TestCase, labeled
+  `bench.goauthentik.io/nightly-benchmark`, no ownerReference so it
+  outlives both Prometheus' retention and the `NightlyBenchmark`): the
+  `/metrics/compare` summary (`api.Summarize`) and the min/avg/max CPU and
+  memory of the deployment as a whole and of its server, worker and
+  postgres pods (`api.SummarizeResources`). It then posts a report to the
+  Slack incoming webhook in `spec.slackWebhookSecretRef` comparing it with
+  the previous night, the best of this and last ISO week, and the newest
+  release run. A run's TestCase (and
+  its deployments) stays archived until the next run starts. The
+  `bench.goauthentik.io/run-release=<version>` annotation runs a release
+  through the same test (the report's release baseline);
+  `bench.goauthentik.io/run-now` starts an unscheduled run, which with a
+  short `spec.duration` tries out the whole flow. The UI's Nightly page
+  charts the history with authentik's releases marked.
 - **`TestRunReconciler`**: executes one bounded `Quick` run as a k6 `Job`,
   tracks it to completion, and posts start/completion Grafana annotations to
   whichever Grafana `WorkloadClusterReconciler` installed for the target
