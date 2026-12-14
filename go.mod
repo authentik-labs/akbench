@@ -12,7 +12,7 @@ require (
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/pprof v0.0.0-20260402051712-545e8a4df936
 	github.com/lxc/incus/v7 v7.7.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
