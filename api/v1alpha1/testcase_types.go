@@ -203,6 +203,12 @@ type TestCaseVariant struct {
 	// tag is the image tag this variant runs.
 	// +kubebuilder:validation:MinLength=1
 	Tag string `json:"tag"`
+
+	// extraValues is raw Helm values YAML merged over the parent's
+	// extraValues for this variant's deployments only, e.g. to compare one
+	// build under different settings.
+	// +optional
+	ExtraValues string `json:"extraValues,omitempty"`
 }
 
 // TestCaseChildCell is one variant's AuthentikDeployment within a child's

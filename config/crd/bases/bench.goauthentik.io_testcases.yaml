@@ -748,6 +748,12 @@ spec:
                     TestCaseVariant is one authentik build under test - one column of a
                     parent TestCase's grid.
                   properties:
+                    extraValues:
+                      description: |-
+                        extraValues is raw Helm values YAML merged over the parent's
+                        extraValues for this variant's deployments only, e.g. to compare one
+                        build under different settings.
+                      type: string
                     image:
                       description: image overrides deployment.authentik.image for
                         this variant.

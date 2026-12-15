@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
 
 	benchv1alpha1 "github.com/authentik-labs/akbench/api/v1alpha1"
 )
@@ -15,8 +17,26 @@ import (
 type TestCaseChildObjects struct {
 	Deployments []*benchv1alpha1.AuthentikDeployment
 	TestCases   []*benchv1alpha1.TestCase
-	// ExtraValues is nil when spec.extraValues is empty.
-	ExtraValues *corev1.ConfigMap
+	// ExtraValues holds one ConfigMap per distinct set of extra values the
+	// variants end up with (spec.extraValues merged with the variant's own).
+	ExtraValues []*corev1.ConfigMap
+}
+
+// mergeValuesYAML deep-merges overlay over base, both values.yaml
+// documents, returning base unchanged when overlay is empty.
+func mergeValuesYAML(base, overlay string) (string, error) {
+	if overlay == "" {
+		return base, nil
+	}
+	var baseMap, overlayMap map[string]any
+	if err := yaml.Unmarshal([]byte(base), &baseMap); err != nil {
+		return "", fmt.Errorf("parse extra values YAML: %w", err)
+	}
+	if err := yaml.Unmarshal([]byte(overlay), &overlayMap); err != nil {
+		return "", fmt.Errorf("parse extra values YAML: %w", err)
+	}
+	out, err := yaml.Marshal(deepMergeMaps(baseMap, overlayMap))
+	return string(out), err
 }
 
 // maxDeploymentNameLength mirrors AuthentikDeployment's CEL name limit.
@@ -40,19 +60,33 @@ func TestCaseChildren(m *benchv1alpha1.TestCase) (TestCaseChildObjects, error) {
 	}
 
 	var out TestCaseChildObjects
-	var extraValuesRef *corev1.LocalObjectReference
-	if m.Spec.ExtraValues != "" {
-		// Named after its content: the AuthentikDeployment controller doesn't
-		// watch the ConfigMap, so a content change has to show up as a new
-		// extraValuesRef on the deployments to be picked up.
-		h := fnv.New32a()
-		_, _ = h.Write([]byte(m.Spec.ExtraValues))
-		out.ExtraValues = &corev1.ConfigMap{
-			Kind: kindConfigMap, APIVersion: apiVersionV1,
-			ObjectMeta: meta(fmt.Sprintf("%s-extra-values-%08x", m.Name, h.Sum32())),
-			Data:       map[string]string{"values.yaml": m.Spec.ExtraValues},
+	// extraValuesRef returns the ConfigMap holding values, adding it to out
+	// once. Named after its content: the AuthentikDeployment controller
+	// doesn't watch the ConfigMap, so a content change has to show up as a
+	// new extraValuesRef on the deployments to be picked up.
+	extraValuesRef := func(values string) *corev1.LocalObjectReference {
+		if values == "" {
+			return nil
 		}
-		extraValuesRef = &corev1.LocalObjectReference{Name: out.ExtraValues.Name}
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(values))
+		name := fmt.Sprintf("%s-extra-values-%08x", m.Name, h.Sum32())
+		if !slices.ContainsFunc(out.ExtraValues, func(cm *corev1.ConfigMap) bool { return cm.Name == name }) {
+			out.ExtraValues = append(out.ExtraValues, &corev1.ConfigMap{
+				Kind: kindConfigMap, APIVersion: apiVersionV1,
+				ObjectMeta: meta(name),
+				Data:       map[string]string{"values.yaml": values},
+			})
+		}
+		return &corev1.LocalObjectReference{Name: name}
+	}
+	variantValues := map[string]string{}
+	for _, v := range m.Spec.Variants {
+		values, err := mergeValuesYAML(m.Spec.ExtraValues, v.ExtraValues)
+		if err != nil {
+			return TestCaseChildObjects{}, fmt.Errorf("variant %s: %w", v.Name, err)
+		}
+		variantValues[v.Name] = values
 	}
 
 	baseline := m.BaselineVariantName()
@@ -85,7 +119,7 @@ func TestCaseChildren(m *benchv1alpha1.TestCase) (TestCaseChildObjects, error) {
 			if v.Image != "" {
 				ad.Spec.Authentik.Image = v.Image
 			}
-			ad.Spec.Authentik.ExtraValuesRef = extraValuesRef
+			ad.Spec.Authentik.ExtraValuesRef = extraValuesRef(variantValues[v.Name])
 			out.Deployments = append(out.Deployments, ad)
 
 			tc.Spec.DeploymentRefs = append(tc.Spec.DeploymentRefs, corev1.LocalObjectReference{Name: name})

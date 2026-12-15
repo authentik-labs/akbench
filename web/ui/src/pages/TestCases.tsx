@@ -68,7 +68,7 @@ import {
     testRunDeployment,
 } from "../types";
 import { useResource } from "../useResource";
-import { ComparisonForm } from "./PullRequestComparison";
+import { ComparisonForm, ConfigComparisonForm } from "./PullRequestComparison";
 import { ParentFields, parentDeployments, TestCaseParentView } from "./TestCaseParent";
 
 import { useState } from "react";
@@ -689,7 +689,7 @@ function TestCaseForm({ existing, kindStep }: { existing?: TestCase; kindStep?: 
     );
 }
 
-type CreateKind = "deployments" | "pr" | "branch";
+type CreateKind = "deployments" | "pr" | "branch" | "config";
 
 const KINDS: { value: CreateKind; title: string; description: string }[] = [
     {
@@ -708,6 +708,12 @@ const KINDS: { value: CreateKind; title: string; description: string }[] = [
         title: "Compare a branch",
         description:
             "Burn-test an authentik branch build, e.g. main, against a stable release, side by side, on deployments created for it.",
+    },
+    {
+        value: "config",
+        title: "Compare a config option",
+        description:
+            "Burn-test one authentik build under different settings, side by side, on deployments created for it.",
     },
 ];
 
@@ -734,6 +740,9 @@ export function TestCaseCreatePage({ initialKind = "deployments" }: { initialKin
             </div>
         ),
     };
+    if (kind === "config") {
+        return <ConfigComparisonForm kindStep={kindStep} />;
+    }
     return kind === "deployments" ? (
         <TestCaseForm kindStep={kindStep} />
     ) : (

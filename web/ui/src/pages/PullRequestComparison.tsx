@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { CodeEditor } from "../components/CodeEditor";
 import { toast } from "../components/Toast";
 import { Alert, errorMessage, Field, Page, Wizard, WizardStep } from "../components/ui";
 import {
@@ -691,6 +692,320 @@ export function ComparisonForm({
                     ? "Burn-test an authentik branch build, e.g. main, against a stable release, side by side."
                     : "Burn-test an authentik PR build against its base branch or a release, side by side."
             }
+        >
+            <Wizard
+                steps={steps}
+                saving={saving}
+                submitLabel="Create comparison"
+                error={error}
+                onSubmit={() => void submit()}
+            />
+        </Page>
+    );
+}
+
+interface ConfigVariant {
+    name: string;
+    extraValues: string;
+}
+
+/**
+ * ConfigComparisonForm sets up a side-by-side Burn test of one authentik build under different
+ * settings: a parent TestCase whose variants share the image and differ only in their own extra
+ * Helm values, merged over the values every deployment shares.
+ */
+export function ConfigComparisonForm({ kindStep }: { kindStep: WizardStep }) {
+    const navigate = useNavigate();
+    const templates = useResource(() => api.testCaseTemplates(), [], 0);
+
+    const [image, setImage] = useState(RELEASE_IMAGE);
+    const [tag, setTag] = useState("");
+    const imageState = useImageCheck(image, tag);
+    useEffect(() => {
+        let cancelled = false;
+        fetchLatestRelease()
+            .then((v) => !cancelled && setTag((current) => current || v))
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const [variants, setVariants] = useState<ConfigVariant[]>([
+        { name: "baseline", extraValues: "" },
+        { name: "changed", extraValues: "authentik:\n  \n" },
+    ]);
+    const patchVariant = (i: number, changes: Partial<ConfigVariant>) =>
+        setVariants((current) => current.map((v, j) => (j === i ? { ...v, ...changes } : v)));
+
+    const [prefix, setPrefix] = useState("");
+    const [spec, setSpec] = useState<AuthentikDeploymentSpec>(emptySpec());
+    const [extraValuesYAML, setExtraValuesYAML] = useState("");
+    const patch = (changes: Partial<AuthentikDeploymentSpec>) =>
+        setSpec((current) => ({ ...current, ...changes }));
+
+    const [selectedTemplates, setSelectedTemplates] = useState(["login"]);
+    const toggleTemplate = (name: string) =>
+        setSelectedTemplates((current) =>
+            current.includes(name) ? current.filter((t) => t !== name) : [...current, name],
+        );
+    const [vus, setVus] = useState(8);
+    const [flow, setFlow] = useState("default-authentication-flow");
+    const [burnDuration, setBurnDuration] = useState("8760h");
+
+    const [error, setError] = useState<string>();
+    const [saving, setSaving] = useState(false);
+
+    const deploymentNames = selectedTemplates.flatMap((template) =>
+        variants.map((v) => `${prefix}-${v.name}-${template}`),
+    );
+    const tooLong = deploymentNames.filter((n) => n.length > MAX_DEPLOYMENT_NAME_LENGTH);
+    const names = variants.map((v) => v.name);
+    const variantsInvalid =
+        names.some((n) => !n) || new Set(names).size !== names.length
+            ? "Give every variant a unique name"
+            : undefined;
+
+    async function submit() {
+        setSaving(true);
+        setError(undefined);
+        try {
+            await api.createTestCase({
+                metadata: { name: prefix },
+                spec: {
+                    profile: "Burn",
+                    vus,
+                    flow,
+                    burnDuration,
+                    variants: variants.map((v) => ({
+                        name: v.name,
+                        image,
+                        tag,
+                        extraValues: v.extraValues.trim() ? v.extraValues : undefined,
+                    })),
+                    baselineVariant: variants[0].name,
+                    templates: selectedTemplates,
+                    deployment: spec,
+                    extraValues: extraValuesYAML.trim() ? extraValuesYAML : undefined,
+                },
+            });
+            toast.success(`Created test case ${prefix}`);
+            navigate(`/testcases/${prefix}`);
+        } catch (err) {
+            setError(errorMessage(err));
+            setSaving(false);
+        }
+    }
+
+    const steps: WizardStep[] = [
+        kindStep,
+        {
+            label: "Build",
+            validate: () => (!tag ? "Enter an image tag" : undefined),
+            body: (
+                <div className="fields">
+                    <Field label="Image">
+                        <input required value={image} onChange={(e) => setImage(e.target.value)} />
+                    </Field>
+                    <Field
+                        label="Tag"
+                        help={
+                            <>
+                                Every variant runs this build. <ImageStatus state={imageState} />
+                            </>
+                        }
+                    >
+                        <input
+                            required
+                            value={tag}
+                            placeholder="2026.6.0"
+                            onChange={(e) => setTag(e.target.value)}
+                        />
+                    </Field>
+                </div>
+            ),
+        },
+        {
+            label: "Settings",
+            validate: () => variantsInvalid,
+            body: (
+                <>
+                    <p className="muted">
+                        Each variant&apos;s Helm values are merged over the shared ones (next step);
+                        the first variant is the baseline. authentik settings go under{" "}
+                        <code>authentik:</code>, e.g. <code>authentik.web.workers: 4</code>.
+                    </p>
+                    {variants.map((v, i) => (
+                        <div className="pool" key={i}>
+                            <div className="fields">
+                                <Field label="Name">
+                                    <input
+                                        required
+                                        maxLength={24}
+                                        value={v.name}
+                                        onChange={(e) =>
+                                            patchVariant(i, { name: k8sNameInput(e.target.value) })
+                                        }
+                                    />
+                                </Field>
+                            </div>
+                            <CodeEditor
+                                language="yaml"
+                                value={v.extraValues}
+                                onChange={(extraValues) => patchVariant(i, { extraValues })}
+                            />
+                            <div className="pool-footer">
+                                <span className="muted">{i === 0 ? "Baseline" : ""}</span>
+                                <button
+                                    type="button"
+                                    className="small danger"
+                                    disabled={variants.length <= 2}
+                                    onClick={() =>
+                                        setVariants((current) => current.filter((_, j) => j !== i))
+                                    }
+                                >
+                                    Remove variant
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setVariants((current) => [...current, { name: "", extraValues: "" }])
+                        }
+                    >
+                        Add variant
+                    </button>
+                </>
+            ),
+        },
+        {
+            label: "Deployments",
+            validate: () =>
+                !prefix
+                    ? "Enter a name"
+                    : tooLong.length > 0
+                      ? `${tooLong.join(", ")} ${tooLong.length === 1 ? "is" : "are"} longer than ${MAX_DEPLOYMENT_NAME_LENGTH} characters, Helm's release name limit - shorten the name.`
+                      : undefined,
+            body: (
+                <>
+                    <p className="muted">
+                        Every deployment gets the settings below; only the variants&apos; own Helm
+                        values differ.
+                    </p>
+                    <div className="fields">
+                        <Field
+                            label="Name"
+                            help="Test cases, deployments and namespaces are named after it"
+                        >
+                            <input
+                                required
+                                value={prefix}
+                                placeholder="workers"
+                                onChange={(e) => setPrefix(k8sNameInput(e.target.value))}
+                            />
+                        </Field>
+                        <Field label="Cluster">
+                            <ClusterSelect
+                                value={spec.clusterRef?.name}
+                                onChange={(cluster) => patch({ clusterRef: { name: cluster } })}
+                            />
+                        </Field>
+                    </div>
+                    <DeploymentSpecFields
+                        spec={spec}
+                        patch={patch}
+                        extraValuesYAML={extraValuesYAML}
+                        onExtraValuesChange={setExtraValuesYAML}
+                        showImage={false}
+                    />
+                </>
+            ),
+        },
+        {
+            label: "Script",
+            validate: () =>
+                selectedTemplates.length === 0 ? "Pick at least one template" : undefined,
+            body: (
+                <div className="fields">
+                    <div className="field wide">
+                        <span id="templates-label">Templates</span>
+                        <div className="checklist" role="group" aria-labelledby="templates-label">
+                            {(templates.data ?? []).map((t) => (
+                                <label key={t.metadata.name}>
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedTemplates.includes(t.metadata.name)}
+                                        onChange={() => toggleTemplate(t.metadata.name)}
+                                    />
+                                    <span className="mono">{t.metadata.name}</span>
+                                    {t.spec.description && (
+                                        <span className="meta">{t.spec.description}</span>
+                                    )}
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+                    <Field label="Flow slug">
+                        <input
+                            value={flow}
+                            placeholder="default-authentication-flow"
+                            onChange={(e) => setFlow(e.target.value)}
+                        />
+                    </Field>
+                </div>
+            ),
+        },
+        {
+            label: "Load",
+            body: (
+                <div className="fields">
+                    <Field label="Virtual users" help="Per deployment">
+                        <input
+                            type="number"
+                            min={1}
+                            value={vus}
+                            onChange={(e) => setVus(Number(e.target.value))}
+                        />
+                    </Field>
+                    <Field label="Time limit">
+                        <input
+                            value={burnDuration}
+                            placeholder="8760h"
+                            onChange={(e) => setBurnDuration(e.target.value)}
+                        />
+                    </Field>
+                </div>
+            ),
+        },
+        {
+            label: "Review",
+            body: (
+                <>
+                    <p className="muted">
+                        One test case <code>{prefix || "…"}</code> running{" "}
+                        <code>
+                            {image}:{tag || "…"}
+                        </code>
+                        , which creates and owns:
+                    </p>
+                    <ul className="muted">
+                        {deploymentNames.map((n) => (
+                            <li key={n}>
+                                Deployment <code>{n}</code>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            ),
+        },
+    ];
+
+    return (
+        <Page
+            title="New test case"
+            subtitle="Burn-test one authentik build under different settings, side by side."
         >
             <Wizard
                 steps={steps}

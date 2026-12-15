@@ -195,6 +195,8 @@ export interface TestCaseVariant {
     // Overrides deployment.authentik.image for this variant.
     image?: string;
     tag: string;
+    // Helm values merged over the parent's extraValues for this variant only.
+    extraValues?: string;
 }
 
 export interface TestCaseChildStatus {

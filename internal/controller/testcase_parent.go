@@ -62,7 +62,7 @@ func (r *TestCaseReconciler) reconcileParent(ctx context.Context, tc *benchv1alp
 func (r *TestCaseReconciler) applyChildren(ctx context.Context, tc *benchv1alpha1.TestCase, desired render.TestCaseChildObjects) error {
 	keep := map[string]bool{}
 	var objs []client.Object
-	if cm := desired.ExtraValues; cm != nil {
+	for _, cm := range desired.ExtraValues {
 		// Named after its content, so it never needs updating.
 		if err := applyCreateOnly(ctx, r.Client, r.Scheme, tc, cm); err != nil {
 			return fmt.Errorf("apply ConfigMap %s: %w", cm.Name, err)

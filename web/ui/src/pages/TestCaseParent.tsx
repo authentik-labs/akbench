@@ -1,5 +1,6 @@
 import { api } from "../api";
 import { ActivityLog } from "../components/ActivityLog";
+import { CodeEditor } from "../components/CodeEditor";
 import { MarketingReport } from "../components/MarketingReport";
 import { baselineOf, MatrixGrid } from "../components/Matrix";
 import { MetricsGrid, ResourceCharts } from "../components/MetricsChart";
@@ -125,6 +126,15 @@ export function ParentFields({
                                 />
                             </Field>
                         </div>
+                        <Field label="Extra Helm values" help="Merged over the shared ones">
+                            <CodeEditor
+                                language="yaml"
+                                value={v.extraValues ?? ""}
+                                onChange={(value) =>
+                                    patchVariant(i, { extraValues: value || undefined })
+                                }
+                            />
+                        </Field>
                         <div className="pool-footer">
                             <label className="check">
                                 <input
