@@ -60,6 +60,10 @@ type Config struct {
 	// proxy forwards to (e.g. http://prometheus.monitoring:9090).
 	PrometheusURL string
 
+	// AlertmanagerURL is the management cluster's own Alertmanager, whose
+	// alerts /alerts lists alongside every workload cluster's. Empty skips it.
+	AlertmanagerURL string
+
 	// CAPIAvailable reports whether cluster.x-k8s.io Clusters can be listed.
 	// False (M3's single-cluster case) makes /clusters report just the
 	// management cluster itself.
@@ -268,6 +272,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/images/check", s.checkImage)
 
 			r.Get("/alerts", s.listAlerts)
+			r.Get("/prometheus/sd", s.prometheusSD)
 			r.Get("/placement", s.listPlacement)
 
 			r.Get("/shell/contexts", s.listShellContexts)

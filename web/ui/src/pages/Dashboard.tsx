@@ -93,7 +93,12 @@ export function DashboardPage() {
     const monitoringAlerts = [
         ...new Map(
             firing
-                .filter((a) => a.labels.namespace === OBSERVABILITY_NAMESPACE)
+                // The management cluster only alerts about workload clusters' monitoring.
+                .filter(
+                    (a) =>
+                        a.labels.namespace === OBSERVABILITY_NAMESPACE ||
+                        a.cluster === "management",
+                )
                 .map((a) => [`${a.cluster}/${a.labels.alertname}`, a]),
         ).values(),
     ];

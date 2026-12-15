@@ -4,9 +4,9 @@ import { shellLinkForCluster } from "../shell/links";
 import { Alert } from "../types";
 import { useResource } from "../useResource";
 
-// There is no single central Alertmanager - one runs per workload cluster
-// (see internal/api/alerts.go's own doc comment), so this page is always an
-// aggregate across whichever clusters have reconciled an AlertmanagerURL.
+// One Alertmanager runs per workload cluster, plus the management cluster's
+// own one watching their Prometheuses (see internal/api/alerts.go), so this
+// page is always an aggregate across all of them.
 // No notification channel is configured anywhere yet (a deliberate choice -
 // see render.defaultAlertmanagerConfig's own doc comment), so this page is
 // currently the only place firing alerts are visible at all.
@@ -109,7 +109,7 @@ export function AlertsPage() {
     return (
         <Page
             title="Alerts"
-            subtitle="Firing alerts across every workload cluster's own Alertmanager - there is no notification channel configured yet, so this is the only place to see them."
+            subtitle="Firing alerts across every cluster's own Alertmanager - there is no notification channel configured yet, so this is the only place to see them."
         >
             <AlertBanner>{alerts.error}</AlertBanner>
             {Object.entries(alerts.data?.unhealthy ?? {}).map(([cluster, reason]) => (

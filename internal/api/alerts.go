@@ -76,15 +76,24 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// cluster -> Alertmanager URL; the management cluster's own one watches
+	// the workload clusters' Prometheuses (the appliance's stack.yaml.tmpl).
+	sources := map[string]string{}
+	if s.cfg.AlertmanagerURL != "" {
+		sources[ManagementClusterName] = s.cfg.AlertmanagerURL
+	}
+	for _, wc := range clusters.Items {
+		if wc.Status.AlertmanagerURL != "" {
+			sources[wc.Name] = wc.Status.AlertmanagerURL
+		}
+	}
+
 	alerts := []Alert{}
 	unhealthy := map[string]string{}
-	for _, wc := range clusters.Items {
-		if wc.Status.AlertmanagerURL == "" {
-			continue
-		}
-		fetched, err := s.fetchAlerts(r.Context(), wc.Name, wc.Status.AlertmanagerURL)
+	for cluster, url := range sources {
+		fetched, err := s.fetchAlerts(r.Context(), cluster, url)
 		if err != nil {
-			unhealthy[wc.Name] = "Alertmanager unreachable: " + err.Error()
+			unhealthy[cluster] = "Alertmanager unreachable: " + err.Error()
 			continue
 		}
 		watchdog := false
@@ -98,7 +107,7 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !watchdog {
-			unhealthy[wc.Name] = "Watchdog alert not firing, the alerting pipeline may be broken"
+			unhealthy[cluster] = "Watchdog alert not firing, the alerting pipeline may be broken"
 		}
 	}
 	// Newest first - an alert that just started firing is the one worth

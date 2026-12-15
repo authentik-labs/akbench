@@ -14,8 +14,8 @@ export interface Condition {
     lastTransitionTime?: string;
 }
 
-// Alert is one firing/pending/silenced alert from a workload cluster's own
-// Alertmanager (see internal/api/alerts.go - there is no central instance).
+// Alert is one firing/pending/silenced alert from a cluster's own
+// Alertmanager (see internal/api/alerts.go).
 export interface Alert {
     cluster: string;
     labels: Record<string, string>;

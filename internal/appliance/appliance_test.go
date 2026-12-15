@@ -168,6 +168,10 @@ func TestRenderStack(t *testing.T) {
 	if v, _, _ := unstructured.NestedString(docs["Secret/apiserver-token"].Object, "stringData", "token"); v != `to"k` {
 		t.Errorf("token = %q", v)
 	}
+	// Prometheus' own template syntax must survive Go's.
+	if v, _, _ := unstructured.NestedString(docs["ConfigMap/prometheus"].Object, "data", "rules.yml"); !strings.Contains(v, "{{ $labels.cluster }}") {
+		t.Errorf("rules.yml = %q", v)
+	}
 	for key := range docs {
 		if strings.HasPrefix(key, "Secret/") && key != "Secret/apiserver-token" {
 			t.Errorf("unexpected %s - infrastructure credentials belong to the web UI", key)

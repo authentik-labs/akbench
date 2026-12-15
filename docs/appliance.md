@@ -9,6 +9,10 @@ A single container that is a complete akbench management cluster:
   cert-manager, installed with `clusterctl`
 - **akbench**: the operator (via a Flux `HelmRelease` of its published chart)
   and the apiserver (web UI + kubectl shell)
+- **Prometheus + Alertmanager** (`authentik-bench/prometheus:9090`/`:9093`),
+  scraping each workload cluster's own Prometheus (targets from the
+  apiserver's `/api/v1/prometheus/sd`) and alerting `WorkloadPrometheusDown`,
+  shown on the Alerts page under the management cluster
 
 The appliance is not tied to any infrastructure. Workload clusters run on
 infrastructure outside the container, through a Cluster API

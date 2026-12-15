@@ -34,7 +34,7 @@ export function shellLinkForCluster(
     prefill?: string,
     namespace?: string,
 ): string {
-    if (!cluster) {
+    if (!cluster || cluster === "management") {
         return shellLink("management", prefill, namespace);
     }
     return withOptions(new URLSearchParams({ cluster }), prefill, namespace);

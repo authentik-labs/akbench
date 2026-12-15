@@ -54,6 +54,7 @@ func run() error {
 		tlsKeyFile      string
 		namespace       string
 		prometheusURL   string
+		alertmanagerURL string
 		tokenSecretName string
 		corsOrigin      string
 		uiDir           string
@@ -78,6 +79,8 @@ func run() error {
 		"The namespace bench CRs are read from and written to.")
 	flag.StringVar(&prometheusURL, "prometheus-url", os.Getenv("BENCH_PROMETHEUS_URL"),
 		"Base URL of the Prometheus the PromQL proxy forwards to.")
+	flag.StringVar(&alertmanagerURL, "alertmanager-url", os.Getenv("BENCH_ALERTMANAGER_URL"),
+		"Base URL of the management cluster's Alertmanager, listed on the Alerts page. Empty skips it.")
 	flag.StringVar(&tokenSecretName, "token-secret", os.Getenv("BENCH_API_TOKEN_SECRET"),
 		"Name of a Secret in --namespace holding the UI bearer token under key \"token\". "+
 			"Overridden by BENCH_API_TOKEN when that is set.")
@@ -197,6 +200,7 @@ func run() error {
 		Namespace:        namespace,
 		Token:            token,
 		PrometheusURL:    prometheusURL,
+		AlertmanagerURL:  alertmanagerURL,
 		CAPIAvailable:    capiAvailable,
 		Appliance:        os.Getenv("BENCH_APPLIANCE") == "true",
 		ApplianceImage:   os.Getenv("BENCH_APPLIANCE_IMAGE"),

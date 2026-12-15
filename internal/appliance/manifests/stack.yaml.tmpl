@@ -137,6 +137,9 @@ spec:
             # BENCH_SHELL_KUBECONFIG_SECRET_NAME defaults (cmd/main.go).
             - name: BENCH_SHELL_KUBECONFIG_SECRET
               value: authentik-bench/shell-kubeconfig
+            # The management cluster's own Alertmanager (below).
+            - name: BENCH_ALERTMANAGER_URL
+              value: http://prometheus:9093
 {{- with .Config.OIDCIssuer }}
             - name: BENCH_OIDC_ISSUER
               value: {{ toJSON . }}
@@ -181,3 +184,150 @@ spec:
     - name: https
       port: {{ .Config.UIPort }}
       targetPort: https
+---
+# A small Prometheus + Alertmanager watching every workload cluster's own
+# Prometheus (a crashed one can't alert about itself). Targets come from the
+# apiserver's /api/v1/prometheus/sd, which lists
+# WorkloadCluster.status.prometheusURL; the apiserver's Alerts page lists
+# this Alertmanager's alerts under the management cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus
+  namespace: authentik-bench
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 30s
+    rule_files: [/etc/prometheus/rules.yml]
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: [localhost:9093]
+    scrape_configs:
+      - job_name: workload-prometheus
+        http_sd_configs:
+          - url: https://apiserver:{{ .Config.UIPort }}/api/v1/prometheus/sd
+            authorization:
+              credentials_file: /etc/akbench/token
+            # The apiserver serves a self-signed certificate unless given one.
+            tls_config:
+              insecure_skip_verify: true
+  rules.yml: |
+    groups:
+      - name: workload-prometheus
+        rules:
+          # Always fires; the Alerts page reports its absence as a broken
+          # alerting pipeline.
+          - alert: Watchdog
+            expr: vector(1)
+          - alert: WorkloadPrometheusDown
+            expr: up{job="workload-prometheus"} == 0
+            for: 5m
+            annotations:
+              summary: "Prometheus of workload cluster {{"{{"}} $labels.cluster {{"}}"}} is unreachable"
+  # No receivers: like the workload clusters', alerts are only shown in the UI.
+  alertmanager.yml: |
+    route:
+      receiver: "null"
+    receivers:
+      - name: "null"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: authentik-bench
+  labels:
+    app: authentik-bench-prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: authentik-bench-prometheus
+  template:
+    metadata:
+      labels:
+        app: authentik-bench-prometheus
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: prometheus
+          image: quay.io/prometheus/prometheus:v3.16.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=7d
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: token
+              mountPath: /etc/akbench
+            - name: data
+              mountPath: /prometheus
+        - name: alertmanager
+          image: quay.io/prometheus/alertmanager:v0.35.0
+          args:
+            - --config.file=/etc/prometheus/alertmanager.yml
+            - --storage.path=/alertmanager
+            # Single replica: no gossip peers to find.
+            - --cluster.listen-address=
+          ports:
+            - name: alertmanager
+              containerPort: 9093
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: alertmanager
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: alertmanager-data
+              mountPath: /alertmanager
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus
+        - name: token
+          secret:
+            secretName: apiserver-token
+        # ponytail: history is lost on restart; use a PVC if it should survive.
+        - name: data
+          emptyDir: {}
+        - name: alertmanager-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: authentik-bench
+spec:
+  selector:
+    app: authentik-bench-prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+    - name: alertmanager
+      port: 9093
+      targetPort: alertmanager

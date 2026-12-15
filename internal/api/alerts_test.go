@@ -117,3 +117,20 @@ func TestListAlertsSkipsUnreachableCluster(t *testing.T) {
 		t.Fatalf("alert came from cluster %q, want reachable", body.Items[0].Cluster)
 	}
 }
+
+func TestListAlertsIncludesManagementAlertmanager(t *testing.T) {
+	am := fakeAlertmanager(t, "WorkloadPrometheusDown", "Watchdog")
+	defer am.Close()
+
+	s, _ := newServer(t, Config{AlertmanagerURL: am.URL})
+	rec := do(t, s, http.MethodGet, "/api/v1/alerts", nil)
+	requireStatus(t, rec, http.StatusOK)
+
+	body := decodeBody[struct {
+		Items     []Alert           `json:"items"`
+		Unhealthy map[string]string `json:"unhealthy"`
+	}](t, rec)
+	if len(body.Items) != 1 || body.Items[0].Cluster != ManagementClusterName || len(body.Unhealthy) != 0 {
+		t.Fatalf("got %+v, want one healthy management alert", body)
+	}
+}
