@@ -107,7 +107,7 @@ func DeschedulerHelmRelease(wc *benchv1alpha1.WorkloadCluster, values *apiextens
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   deschedulerChartName,
 					Version: deschedulerChart.Version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      DeschedulerHelmRepositoryName,
 						Namespace: wc.Namespace,

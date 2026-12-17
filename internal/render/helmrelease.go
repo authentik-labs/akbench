@@ -455,7 +455,7 @@ func HelmRelease(t *benchv1alpha1.AuthentikDeployment, kubeConfigSecretName stri
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   chartName,
 					Version: version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      HelmRepositoryName,
 						Namespace: t.Namespace,

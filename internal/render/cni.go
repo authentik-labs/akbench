@@ -58,7 +58,7 @@ func CNIHelmRelease(wc *benchv1alpha1.WorkloadCluster) *helmv2.HelmRelease {
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   cniChartName,
 					Version: cniChart.Version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      CNIHelmRepositoryName,
 						Namespace: wc.Namespace,
