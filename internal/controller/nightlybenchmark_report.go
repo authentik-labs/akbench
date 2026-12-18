@@ -138,8 +138,8 @@ func (row nightlyReportRow) marker() string {
 // the previous night, the median of the recent nights and the newest
 // release run. earlier is the history before run, oldest first. It only
 // lists the metrics that changed beyond noise; the BenchmarkResult has the
-// rest.
-func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun, metrics []reportMetric) slackMessage {
+// rest. problem is whether the run errored or regressed.
+func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun, metrics []reportMetric) (msg slackMessage, problem bool) {
 	build, buildPlain := run.Release, run.Release
 	if build == "" {
 		build = fmt.Sprintf("%s @ `%.7s`", nb.Spec.Branch, run.Commit)
@@ -164,7 +164,7 @@ func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.Nightly
 			return slackMessage{
 				Text:        fallback + ": :x: " + run.Error,
 				Attachments: []slackAttachment{{Color: slackRed, Blocks: blocks}},
-			}
+			}, true
 		}
 	}
 
@@ -215,7 +215,7 @@ func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.Nightly
 	default:
 		fallback += ": :large_green_circle: no regressions"
 	}
-	return slackMessage{Text: fallback, Attachments: []slackAttachment{{Color: color, Blocks: blocks}}}
+	return slackMessage{Text: fallback, Attachments: []slackAttachment{{Color: color, Blocks: blocks}}}, regressions > 0 || run.Error != ""
 }
 
 // nightlyReportRows compares each of run's metrics with each baseline.

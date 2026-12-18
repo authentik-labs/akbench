@@ -38,12 +38,12 @@ func nightlyTestRun(day int, values map[string]string) benchv1alpha1.NightlyRun 
 	}
 }
 
-func nightlyTestReport(t *testing.T, run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun) (slackMessage, string) {
+func nightlyTestReport(t *testing.T, run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun) (slackMessage, string, bool) {
 	t.Helper()
 	nb := &benchv1alpha1.NightlyBenchmark{Name: "nightly"}
 	nb.Spec.Branch = "main"
 	nb.Spec.Duration.Duration = 8 * time.Hour
-	msg := nightlyReport(nb, run, earlier, reportMetrics())
+	msg, problem := nightlyReport(nb, run, earlier, reportMetrics())
 	if len(msg.Attachments) != 1 {
 		t.Fatalf("got %d attachments, want 1", len(msg.Attachments))
 	}
@@ -51,7 +51,7 @@ func nightlyTestReport(t *testing.T, run benchv1alpha1.NightlyRun, earlier []ben
 	if err != nil {
 		t.Fatal(err)
 	}
-	return msg, string(b) + msg.Text
+	return msg, string(b) + msg.Text, problem
 }
 
 func TestNightlyReport(t *testing.T) {
@@ -72,7 +72,10 @@ func TestNightlyReport(t *testing.T) {
 	}
 	run := night(15, "80", "0.115", "0.0004")
 
-	msg, got := nightlyTestReport(t, run, earlier)
+	msg, got, problem := nightlyTestReport(t, run, earlier)
+	if !problem {
+		t.Error("a regression isn't a problem")
+	}
 	if c := msg.Attachments[0].Color; c != slackRed {
 		t.Errorf("color = %s, want %s", c, slackRed)
 	}
@@ -98,7 +101,10 @@ func TestNightlyReport(t *testing.T) {
 
 func TestNightlyReportPrevDoesNotFlag(t *testing.T) {
 	earlier := []benchv1alpha1.NightlyRun{nightlyTestRun(14, map[string]string{"http_reqs": "100"})}
-	msg, got := nightlyTestReport(t, nightlyTestRun(15, map[string]string{"http_reqs": "80"}), earlier)
+	msg, got, problem := nightlyTestReport(t, nightlyTestRun(15, map[string]string{"http_reqs": "80"}), earlier)
+	if problem {
+		t.Error("a clean night is a problem, so it would be posted")
+	}
 	if c := msg.Attachments[0].Color; c != slackGreen {
 		t.Errorf("color = %s, want %s", c, slackGreen)
 	}
@@ -111,8 +117,8 @@ func TestNightlyReportNoResults(t *testing.T) {
 	nb := &benchv1alpha1.NightlyBenchmark{Name: "nightly"}
 	nb.Spec.Branch = "main"
 	run := benchv1alpha1.NightlyRun{TestCase: "nightly", Commit: "0123456789", Error: "boom"}
-	msg := nightlyReport(nb, run, nil, reportMetrics())
-	if len(msg.Attachments) != 1 || msg.Attachments[0].Color != slackRed || !strings.Contains(msg.Text, ":x: boom") {
+	msg, problem := nightlyReport(nb, run, nil, reportMetrics())
+	if !problem || len(msg.Attachments) != 1 || msg.Attachments[0].Color != slackRed || !strings.Contains(msg.Text, ":x: boom") {
 		t.Errorf("report = %+v", msg)
 	}
 }

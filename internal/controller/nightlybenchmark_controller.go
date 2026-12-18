@@ -361,7 +361,13 @@ func (r *NightlyBenchmarkReconciler) notify(ctx context.Context, nb *benchv1alph
 		}
 	}
 	slices.SortFunc(earlier, func(a, b benchv1alpha1.NightlyRun) int { return a.ScheduledAt.Compare(b.ScheduledAt.Time) })
-	msg := nightlyReport(nb, *run, earlier, reportMetrics())
+	msg, problem := nightlyReport(nb, *run, earlier, reportMetrics())
+	// A clean night isn't posted, only a regression or an error. A release
+	// run always is: it's started by hand and becomes the new baseline.
+	if !problem && run.Release == "" {
+		log.Info("Skipped nightly report without regressions", "testCase", run.TestCase)
+		return
+	}
 	if err := r.postSlack(ctx, nb.Namespace, ref, msg); err != nil {
 		log.Error(err, "Failed to post nightly report to Slack", "testCase", run.TestCase)
 		r.Recorder.Event(nb, corev1.EventTypeWarning, "SlackFailed", err.Error())

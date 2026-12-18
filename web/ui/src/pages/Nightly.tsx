@@ -79,7 +79,7 @@ function RunActions({ nb }: { nb: NightlyBenchmark }) {
                 onClick={() =>
                     void confirmAndRun(
                         {
-                            message: `Start a run of ${nb.spec.branch ?? "main"}'s newest build now, outside the schedule? It runs for ${nb.spec.duration ?? "8h"} and posts its report like any other.`,
+                            message: `Start a run of ${nb.spec.branch ?? "main"}'s newest build now, outside the schedule? It runs for ${nb.spec.duration ?? "8h"} and, like any other, posts its report only if it regresses or fails.`,
                             confirmLabel: "Run now",
                         },
                         () => annotate(name, RUN_NOW, ""),
