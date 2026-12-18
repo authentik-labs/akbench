@@ -3,19 +3,42 @@ package controller
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	benchv1alpha1 "github.com/authentik-labs/akbench/api/v1alpha1"
 	"github.com/authentik-labs/akbench/internal/api"
 )
 
-// nightlyNoise is the change a report flags as a regression or an
-// improvement.
-// ponytail: one fixed threshold for every metric; per-metric thresholds
-// (or ones from each metric's night-to-night spread) if it flags noise.
-const nightlyNoise = 0.05
+// What a report flags as a regression or an improvement: a change against
+// a flagging baseline (the recent nights' median or the release) larger
+// than both the metric's night-to-night noise and its unit's absolute
+// floor. The previous night is shown for context but never flags: one
+// night against another is mostly noise.
+const (
+	// nightlyMinChange is the smallest relative change flagged, however
+	// steady a metric has been.
+	nightlyMinChange = 0.05
+	// nightlySpreads is how many robust standard deviations (1.4826 *
+	// MAD) of the recent nights a change must exceed.
+	nightlySpreads = 3.0
+	// nightlyWindow is how many recent nights the median and the noise
+	// come from.
+	nightlyWindow = 7
+	// nightlyMinNights is how many recent nights a median needs.
+	nightlyMinNights = 3
+)
+
+// nightlyAbsFloor is, per unit, the smallest absolute change flagged, so
+// that e.g. failed requests going from 0.01% to 0.02% isn't a +100%
+// regression.
+var nightlyAbsFloor = map[string]float64{
+	unitSeconds: 0.005,    // 5ms
+	unitRatio:   0.001,    // 0.1 percentage points
+	unitCores:   0.05,     // 0.05 cores
+	unitBytes:   32 << 20, // 32Mi
+}
 
 // Units formatValue and displayValue format specially.
 const (
@@ -30,6 +53,7 @@ const (
 type nightlyBaseline struct {
 	label  string
 	values map[string]map[string]float64
+	flags  bool // whether a change against it is flagged
 }
 
 // Slack's colors for the bar down the side of the report's attachment.
@@ -111,11 +135,11 @@ func (row nightlyReportRow) marker() string {
 }
 
 // nightlyReport is the Slack report for a finished run, comparing it with
-// the previous night, the best of this and last week's nights (per metric)
-// and the newest release run. earlier is the history before run. It only
+// the previous night, the median of the recent nights and the newest
+// release run. earlier is the history before run, oldest first. It only
 // lists the metrics that changed beyond noise; the BenchmarkResult has the
 // rest.
-func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun, loc *time.Location, metrics []reportMetric) slackMessage {
+func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun, metrics []reportMetric) slackMessage {
 	build, buildPlain := run.Release, run.Release
 	if build == "" {
 		build = fmt.Sprintf("%s @ `%.7s`", nb.Spec.Branch, run.Commit)
@@ -124,11 +148,7 @@ func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.Nightly
 	header := slackText{Type: "plain_text", Text: truncate(fmt.Sprintf("%s: %s", nb.Name, buildPlain), slackMaxHeaderText)}
 	fallback := fmt.Sprintf("*%s*: %s (`%s`)", nb.Name, build, run.TestCase)
 
-	better := map[string]string{}
-	for _, m := range metrics {
-		better[m.Key] = m.Better
-	}
-	baselines := nightlyBaselines(run, earlier, loc, better)
+	baselines, noise := nightlyBaselines(earlier)
 	about := fmt.Sprintf("`%s` · %gh burn", run.TestCase, nb.Spec.Duration.Hours())
 	if len(baselines) > 0 && len(run.Results) > 0 {
 		labels := make([]string, len(baselines))
@@ -148,7 +168,7 @@ func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.Nightly
 		}
 	}
 
-	rows := nightlyReportRows(run, baselines, metrics)
+	rows := nightlyReportRows(run, baselines, noise, metrics)
 	var regressions, improvements int
 	var changed []string
 	for _, row := range rows {
@@ -177,7 +197,7 @@ func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.Nightly
 		verdict += fmt.Sprintf(" · :large_green_circle: *%s*", plural(improvements, "improvement"))
 	}
 	if len(changed) == 0 {
-		verdict += fmt.Sprintf("\nNo metric moved more than %g%%.", nightlyNoise*100)
+		verdict += "\nNo metric moved beyond its night-to-night noise."
 	}
 	blocks = append(blocks, slackSection(verdict))
 	for i, line := range changed {
@@ -199,7 +219,8 @@ func nightlyReport(nb *benchv1alpha1.NightlyBenchmark, run benchv1alpha1.Nightly
 }
 
 // nightlyReportRows compares each of run's metrics with each baseline.
-func nightlyReportRows(run benchv1alpha1.NightlyRun, baselines []nightlyBaseline, metrics []reportMetric) []nightlyReportRow {
+// noise is each template's and metric's relative night-to-night spread.
+func nightlyReportRows(run benchv1alpha1.NightlyRun, baselines []nightlyBaseline, noise map[string]map[string]float64, metrics []reportMetric) []nightlyReportRow {
 	var rows []nightlyReportRow
 	for _, result := range run.Results {
 		values := flatValues(result)
@@ -208,6 +229,7 @@ func nightlyReportRows(run benchv1alpha1.NightlyRun, baselines []nightlyBaseline
 			if !ok {
 				continue
 			}
+			threshold := max(nightlyMinChange, nightlySpreads*noise[result.Template][m.Key])
 			row := nightlyReportRow{template: result.Template, metric: m, value: v}
 			for _, base := range baselines {
 				prev, ok := base.values[result.Template][m.Key]
@@ -217,14 +239,17 @@ func nightlyReportRows(run benchv1alpha1.NightlyRun, baselines []nightlyBaseline
 				}
 				change := (v - prev) / prev
 				row.deltas = append(row.deltas, fmt.Sprintf("`%+.1f%%` %s", change*100, base.label))
+				if !base.flags || math.Abs(v-prev) <= nightlyAbsFloor[m.Unit] {
+					continue
+				}
 				regression := change
 				if m.Better == "higher" {
 					regression = -change
 				}
 				switch {
-				case regression > nightlyNoise:
+				case regression > threshold:
 					row.worse = append(row.worse, base.label)
-				case regression < -nightlyNoise:
+				case regression < -threshold:
 					row.improved = true
 				}
 			}
@@ -241,9 +266,12 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
-// nightlyBaselines are the columns run is compared against: the previous
-// night, the best of this and last week's nights and the newest release.
-func nightlyBaselines(run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.NightlyRun, loc *time.Location, better map[string]string) []nightlyBaseline {
+// nightlyBaselines are the columns a run is compared against: the
+// previous night, the median of the last nightlyWindow nights and the
+// newest release. noise is each template's and metric's relative robust
+// standard deviation across those nights, absent with fewer than
+// nightlyMinNights of them.
+func nightlyBaselines(earlier []benchv1alpha1.NightlyRun) (baselines []nightlyBaseline, noise map[string]map[string]float64) {
 	var nights []benchv1alpha1.NightlyRun
 	var release *benchv1alpha1.NightlyRun
 	for i := range earlier {
@@ -255,47 +283,65 @@ func nightlyBaselines(run benchv1alpha1.NightlyRun, earlier []benchv1alpha1.Nigh
 			nights = append(nights, earlier[i])
 		}
 	}
-	year, week := run.ScheduledAt.In(loc).ISOWeek()
-	lastYear, lastWeek := run.ScheduledAt.In(loc).AddDate(0, 0, -7).ISOWeek()
-	inWeek := func(y, w int) []benchv1alpha1.NightlyRun {
-		var out []benchv1alpha1.NightlyRun
-		for _, n := range nights {
-			if ny, nw := n.ScheduledAt.In(loc).ISOWeek(); ny == y && nw == w {
-				out = append(out, n)
-			}
-		}
-		return out
-	}
-	var baselines []nightlyBaseline
+	noise = map[string]map[string]float64{}
 	if len(nights) > 0 {
-		baselines = append(baselines, nightlyBaseline{"prev", bestOf(nights[len(nights)-1:], better)})
+		baselines = append(baselines, nightlyBaseline{label: "prev", values: valuesOf(nights[len(nights)-1])})
 	}
-	baselines = append(baselines,
-		nightlyBaseline{"this wk", bestOf(inWeek(year, week), better)},
-		nightlyBaseline{"last wk", bestOf(inWeek(lastYear, lastWeek), better)})
-	if release != nil {
-		baselines = append(baselines, nightlyBaseline{release.Release, bestOf([]benchv1alpha1.NightlyRun{*release}, better)})
-	}
-	return baselines
-}
-
-// bestOf is each template's and metric's best value across runs.
-func bestOf(runs []benchv1alpha1.NightlyRun, better map[string]string) map[string]map[string]float64 {
-	best := map[string]map[string]float64{}
-	for _, run := range runs {
-		for _, result := range run.Results {
-			if best[result.Template] == nil {
-				best[result.Template] = map[string]float64{}
-			}
-			for key, v := range flatValues(result) {
-				cur, seen := best[result.Template][key]
-				if !seen || (better[key] == "higher") == (v > cur) {
-					best[result.Template][key] = v
+	if recent := nights[max(0, len(nights)-nightlyWindow):]; len(recent) >= nightlyMinNights {
+		samples := map[string]map[string][]float64{}
+		for _, n := range recent {
+			for tmpl, vals := range valuesOf(n) {
+				if samples[tmpl] == nil {
+					samples[tmpl] = map[string][]float64{}
+				}
+				for key, v := range vals {
+					samples[tmpl][key] = append(samples[tmpl][key], v)
 				}
 			}
 		}
+		medians := map[string]map[string]float64{}
+		for tmpl, keys := range samples {
+			medians[tmpl], noise[tmpl] = map[string]float64{}, map[string]float64{}
+			for key, vs := range keys {
+				if len(vs) < nightlyMinNights {
+					continue
+				}
+				med := median(vs)
+				medians[tmpl][key] = med
+				if med != 0 {
+					dev := make([]float64, len(vs))
+					for i, v := range vs {
+						dev[i] = math.Abs(v - med)
+					}
+					noise[tmpl][key] = 1.4826 * median(dev) / math.Abs(med)
+				}
+			}
+		}
+		baselines = append(baselines, nightlyBaseline{label: fmt.Sprintf("%d-night median", len(recent)), values: medians, flags: true})
 	}
-	return best
+	if release != nil {
+		baselines = append(baselines, nightlyBaseline{label: release.Release, values: valuesOf(*release), flags: true})
+	}
+	return baselines, noise
+}
+
+// valuesOf is each of run's templates' flatValues.
+func valuesOf(run benchv1alpha1.NightlyRun) map[string]map[string]float64 {
+	out := map[string]map[string]float64{}
+	for _, result := range run.Results {
+		out[result.Template] = flatValues(result)
+	}
+	return out
+}
+
+func median(vs []float64) float64 {
+	s := slices.Clone(vs)
+	slices.Sort(s)
+	if n := len(s); n%2 == 1 {
+		return s[n/2]
+	} else {
+		return (s[n/2-1] + s[n/2]) / 2
+	}
 }
 
 // reportMetric is one row of the report.

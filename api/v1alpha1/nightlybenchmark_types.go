@@ -33,8 +33,7 @@ type NightlyBenchmarkSpec struct {
 	// +optional
 	StartTime string `json:"startTime,omitempty"`
 
-	// timeZone is the IANA time zone startTime, and the weeks the report
-	// compares against, are in.
+	// timeZone is the IANA time zone startTime is in.
 	// +kubebuilder:default=UTC
 	// +optional
 	TimeZone string `json:"timeZone,omitempty"`

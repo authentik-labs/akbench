@@ -85,8 +85,11 @@ What each component does.
   memory of the deployment as a whole and of its server, worker and
   postgres pods (`api.SummarizeResources`). It then posts a report to the
   Slack incoming webhook in `spec.slackWebhookSecretRef` comparing it with
-  the previous night, the best of this and last ISO week, and the newest
-  release run. A run's TestCase (and
+  the previous night, the median of the last 7 nights, and the newest
+  release run. Only a change against the median or the release that exceeds
+  both the metric's night-to-night noise (3 robust standard deviations,
+  at least 5%) and a per-unit absolute floor is flagged; the previous night
+  is shown for context only. A run's TestCase (and
   its deployments) stays archived until the next run starts. The
   `bench.goauthentik.io/run-release=<version>` annotation runs a release
   through the same test (the report's release baseline);

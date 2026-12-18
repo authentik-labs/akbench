@@ -839,9 +839,7 @@ spec:
                 type: object
               timeZone:
                 default: UTC
-                description: |-
-                  timeZone is the IANA time zone startTime, and the weeks the report
-                  compares against, are in.
+                description: timeZone is the IANA time zone startTime is in.
                 type: string
             required:
             - testCase
