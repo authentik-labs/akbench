@@ -177,6 +177,43 @@ spec:
               grafanaAnnotationID:
                 format: int64
                 type: integer
+              hardware:
+                description: |-
+                  hardware records which machines this run's authentik and k6 pods ran
+                  on: the node, the Incus cluster member hosting it and that member's
+                  CPU. Captured once, as soon as the k6 pod is scheduled, for
+                  deployments on an Incus-backed WorkloadCluster. Compare runs only when
+                  their hardware matches - see WorkerPoolSpec's incus.target for keeping
+                  benchmark pools on identical hosts.
+                items:
+                  description: NodeHardware is one Kubernetes node a run used and
+                    where it physically ran.
+                  properties:
+                    cpuModel:
+                      description: cpuModel is the host's CPU, as Incus reports it.
+                      type: string
+                    host:
+                      description: |-
+                        host is the Incus cluster member the node's VM ran on. Empty on a
+                        standalone Incus server or when Incus couldn't be asked.
+                      type: string
+                    node:
+                      description: node is the Kubernetes node name, which is also
+                        its Incus instance name.
+                      type: string
+                    role:
+                      description: HardwareRole is which part of a run a NodeHardware
+                        entry describes.
+                      enum:
+                      - Authentik
+                      - K6
+                      type: string
+                  required:
+                  - node
+                  - role
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               jobRef:
                 description: |-
                   LocalObjectReference contains enough information to let you locate the

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -73,13 +75,19 @@ type mcpRunResult struct {
 	Values map[string]float64 `json:"values"`
 	// Points' time is seconds since Start, so runs line up.
 	Points []RangePoint `json:"points"`
-	Error  string       `json:"error,omitempty"`
+	// Hardware is where the run's authentik and k6 pods ran (TestRun
+	// status.hardware); empty for runs from before it was recorded.
+	Hardware []benchv1alpha1.NodeHardware `json:"hardware,omitempty"`
+	Error    string                       `json:"error,omitempty"`
 }
 
 type mcpCompareRunsResult struct {
 	Metric  CompareMetric   `json:"metric"`
 	Metrics []CompareMetric `json:"metrics"`
 	Runs    []mcpRunResult  `json:"runs"`
+	// HardwareWarning is set when the runs' authentik or k6 pods ran on
+	// different CPUs, so their numbers aren't directly comparable.
+	HardwareWarning string `json:"hardwareWarning,omitempty"`
 }
 
 // compareRuns summarizes each TestRun over exactly its own window (the
@@ -108,6 +116,7 @@ func (s *Server) compareRuns(ctx context.Context, read http.Handler, in mcpCompa
 		}
 		out.Runs = append(out.Runs, res)
 	}
+	out.HardwareWarning = hardwareMismatch(out.Runs)
 	body, err := json.Marshal(out)
 	if err != nil {
 		return nil, nil, err
@@ -126,6 +135,7 @@ func (s *Server) compareRun(ctx context.Context, read http.Handler, name, metric
 		return res, err
 	}
 	res.TestID = run.Spec.TestCaseRef.Name
+	res.Hardware = run.Status.Hardware
 	deployment := ""
 	if ref := run.Spec.DeploymentRef; ref != nil && ref.Name != "" {
 		deployment = ref.Name
@@ -186,4 +196,53 @@ func (s *Server) compareRun(ctx context.Context, read http.Handler, name, metric
 		}
 	}
 	return res, nil
+}
+
+// hardwareSignature summarizes where one role of a run ran: its distinct CPU
+// models, falling back to the Incus host where the CPU wasn't reported.
+// Empty when the run recorded nothing for role.
+func hardwareSignature(hw []benchv1alpha1.NodeHardware, role benchv1alpha1.HardwareRole) string {
+	var parts []string
+	for _, h := range hw {
+		if h.Role != role {
+			continue
+		}
+		part := h.CPUModel
+		if part == "" {
+			part = h.Host
+		}
+		if part == "" {
+			part = "unknown"
+		}
+		parts = append(parts, part)
+	}
+	slices.Sort(parts)
+	return strings.Join(slices.Compact(parts), " + ")
+}
+
+// hardwareMismatch describes how the runs' hardware differs from the
+// baseline's, per role, or returns "" when it matches. Runs without recorded
+// hardware are skipped rather than counted as different.
+func hardwareMismatch(runs []mcpRunResult) string {
+	var diffs []string
+	for _, role := range []benchv1alpha1.HardwareRole{benchv1alpha1.HardwareRoleAuthentik, benchv1alpha1.HardwareRoleK6} {
+		baseline, baselineRun := "", ""
+		for _, r := range runs {
+			sig := hardwareSignature(r.Hardware, role)
+			if sig == "" {
+				continue
+			}
+			if baseline == "" {
+				baseline, baselineRun = sig, r.Name
+				continue
+			}
+			if sig != baseline {
+				diffs = append(diffs, fmt.Sprintf("%s pods of %s ran on %s, but %s ran on %s", role, r.Name, sig, baselineRun, baseline))
+			}
+		}
+	}
+	if len(diffs) == 0 {
+		return ""
+	}
+	return "runs used different hardware, so differences may come from the CPU rather than the change under test: " + strings.Join(diffs, "; ")
 }

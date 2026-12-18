@@ -268,3 +268,57 @@ func InstanceAddresses(ctx context.Context, c Connection, name string) (ipv4, ip
 	slices.Sort(ipv6)
 	return ipv4, ipv6, nil
 }
+
+// Host is where an Incus instance runs: its cluster member (empty on a
+// standalone server) and that machine's CPU model.
+type Host struct {
+	Member   string
+	CPUModel string
+}
+
+// standaloneLocation is what a non-clustered daemon reports as an
+// instance's location.
+const standaloneLocation = "none"
+
+// InstanceHosts looks up the Host of each named instance. Instances that
+// don't exist are left out. A CPU model the daemon won't report (the
+// resources API needs more than a project-restricted certificate) is left
+// empty rather than failing the lookup.
+func InstanceHosts(ctx context.Context, c Connection, names []string) (map[string]Host, error) {
+	server, err := c.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cpuByMember := map[string]string{}
+	cpuModel := func(member string) string {
+		if model, ok := cpuByMember[member]; ok {
+			return model
+		}
+		target := server
+		if member != "" && server.IsClustered() {
+			target = server.UseTarget(member)
+		}
+		model := ""
+		if res, err := target.GetServerResources(); err == nil && len(res.CPU.Sockets) > 0 {
+			model = strings.TrimSpace(res.CPU.Sockets[0].Name)
+		}
+		cpuByMember[member] = model
+		return model
+	}
+	hosts := make(map[string]Host, len(names))
+	for _, name := range names {
+		inst, _, err := server.GetInstance(name)
+		if err != nil {
+			if api.StatusErrorCheck(err, 404) {
+				continue
+			}
+			return nil, fmt.Errorf("get instance %s: %w", name, err)
+		}
+		member := inst.Location
+		if member == standaloneLocation {
+			member = ""
+		}
+		hosts[name] = Host{Member: member, CPUModel: cpuModel(member)}
+	}
+	return hosts, nil
+}

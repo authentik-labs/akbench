@@ -15,6 +15,9 @@ spec:
       replicas: 2
       incus:
         flavor: c2-m4
+        # Optional: an Incus cluster member, or "@group" for a cluster group.
+        # Pin benchmark pools to identical hosts so results stay comparable.
+        # target: "@bench"
   incus:
     lxcSecretRef:
       name: lxc-secret

@@ -284,11 +284,19 @@ func (r *TestRunReconciler) pollJob(ctx context.Context, run *benchv1alpha1.Test
 		return ctrl.Result{}, err
 	}
 
+	// Saved by finish's or the default case's status update below.
+	recorded, err := r.recordHardware(ctx, run)
+	if err != nil {
+		logf.FromContext(ctx).Error(err, "Failed to record TestRun hardware")
+	}
+
 	switch {
 	case job.Status.Succeeded > 0:
 		return ctrl.Result{}, r.finish(ctx, run, benchv1alpha1.TestRunSucceeded, "quick job completed")
 	case job.Status.Failed > 0:
 		return ctrl.Result{}, r.finish(ctx, run, benchv1alpha1.TestRunFailed, "quick job failed")
+	case recorded:
+		return ctrl.Result{RequeueAfter: 2 * time.Second}, r.Status().Update(ctx, run)
 	default:
 		return ctrl.Result{RequeueAfter: 2 * time.Second}, nil
 	}

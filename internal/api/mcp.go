@@ -349,7 +349,7 @@ func (s *Server) newMCPServer(read http.Handler) *mcp.Server {
 			return mcpJSON(ctx, read, "/metrics/compare", params)
 		})
 	mcp.AddTool(server, chartTool("compare_runs", "Compare test runs",
-		"Compare TestRuns (e.g. the same TestCase before and after a change, or runs of different TestCases): each run's compare_tests summary over exactly its own start-to-completion window and target, plus one metric's time series over its elapsed time so runs line up. The first run is the baseline."),
+		"Compare TestRuns (e.g. the same TestCase before and after a change, or runs of different TestCases): each run's compare_tests summary over exactly its own start-to-completion window and target, plus one metric's time series over its elapsed time so runs line up. The first run is the baseline. Each run lists the hardware its pods ran on; hardwareWarning is set when runs used different CPUs, which makes their numbers not directly comparable - say so when reporting results."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in mcpCompareRunsInput) (*mcp.CallToolResult, any, error) {
 			return s.compareRuns(ctx, read, in)
 		})

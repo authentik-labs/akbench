@@ -386,7 +386,44 @@ export interface TestRun {
         // overrides this run actually used (internal/controller/testrun_controller.go
         // sets it) - what a historical run's own "what ran" record is.
         resolvedSpec?: TestCaseSpec;
+        // hardware is where the run's authentik and k6 pods ran, captured
+        // once the k6 pod is scheduled (internal/controller/testrun_hardware.go).
+        hardware?: NodeHardware[];
     };
+}
+
+export type HardwareRole = "Authentik" | "K6";
+
+export interface NodeHardware {
+    role: HardwareRole;
+    node: string;
+    /** Incus cluster member the node's VM ran on. */
+    host?: string;
+    cpuModel?: string;
+}
+
+/**
+ * hardwareSignature summarizes where one role of a run ran - its distinct
+ * CPU models, falling back to the Incus host - mirroring the compare_runs
+ * MCP tool's check (internal/api/mcp_apps.go). Empty when nothing was
+ * recorded.
+ */
+export function hardwareSignature(run: TestRun, role: HardwareRole): string {
+    const parts = (run.status?.hardware ?? [])
+        .filter((h) => h.role === role)
+        .map((h) => h.cpuModel || h.host || "unknown");
+    return [...new Set(parts)].sort().join(" + ");
+}
+
+/**
+ * hardwareDiffers reports whether runs that recorded hardware ran on
+ * different CPUs for either role. Runs without a record are skipped.
+ */
+export function hardwareDiffers(runs: TestRun[]): boolean {
+    return (["Authentik", "K6"] as const).some((role) => {
+        const sigs = new Set(runs.map((r) => hardwareSignature(r, role)).filter(Boolean));
+        return sigs.size > 1;
+    });
 }
 
 /**
@@ -419,6 +456,8 @@ export interface MachineSpec {
 
 export interface IncusMachineSpec {
     flavor?: string;
+    /** Incus cluster member, or "@group" for a cluster group. */
+    target?: string;
 }
 
 export interface IncusProviderSpec {

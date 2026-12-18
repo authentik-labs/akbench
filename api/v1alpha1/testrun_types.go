@@ -51,6 +51,32 @@ type TestRunSpec struct {
 	Overrides *TestRunOverrides `json:"overrides,omitempty"`
 }
 
+// HardwareRole is which part of a run a NodeHardware entry describes.
+// +kubebuilder:validation:Enum=Authentik;K6
+type HardwareRole string
+
+const (
+	// HardwareRoleAuthentik covers the deployment's own pods: server,
+	// worker and postgres.
+	HardwareRoleAuthentik HardwareRole = "Authentik"
+	// HardwareRoleK6 covers the run's k6 runner pod.
+	HardwareRoleK6 HardwareRole = "K6"
+)
+
+// NodeHardware is one Kubernetes node a run used and where it physically ran.
+type NodeHardware struct {
+	Role HardwareRole `json:"role"`
+	// node is the Kubernetes node name, which is also its Incus instance name.
+	Node string `json:"node"`
+	// host is the Incus cluster member the node's VM ran on. Empty on a
+	// standalone Incus server or when Incus couldn't be asked.
+	// +optional
+	Host string `json:"host,omitempty"`
+	// cpuModel is the host's CPU, as Incus reports it.
+	// +optional
+	CPUModel string `json:"cpuModel,omitempty"`
+}
+
 // TestRunStatus defines the observed state of TestRun.
 type TestRunStatus struct {
 	// +optional
@@ -70,6 +96,16 @@ type TestRunStatus struct {
 	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
 	// +optional
 	GrafanaAnnotationID *int64 `json:"grafanaAnnotationID,omitempty"`
+
+	// hardware records which machines this run's authentik and k6 pods ran
+	// on: the node, the Incus cluster member hosting it and that member's
+	// CPU. Captured once, as soon as the k6 pod is scheduled, for
+	// deployments on an Incus-backed WorkloadCluster. Compare runs only when
+	// their hardware matches - see WorkerPoolSpec's incus.target for keeping
+	// benchmark pools on identical hosts.
+	// +listType=atomic
+	// +optional
+	Hardware []NodeHardware `json:"hardware,omitempty"`
 
 	// +listType=map
 	// +listMapKey=type

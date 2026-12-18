@@ -1,6 +1,8 @@
 package render
 
 import (
+	"fmt"
+	"hash/fnv"
 	"maps"
 	"strings"
 	"testing"
@@ -337,5 +339,48 @@ func TestObservabilityStorage(t *testing.T) {
 		if !strings.Contains(raw, want) {
 			t.Errorf("spec.prometheus override missing %s", want)
 		}
+	}
+}
+
+// TestIncusTarget guards per-pool Incus placement: the target reaches the
+// LXCMachineTemplate (and the control plane's LB), changing it rolls the pool
+// via a new template name, and an unset target leaves the name a pool had
+// before the field existed so an operator upgrade doesn't roll every pool.
+func TestIncusTarget(t *testing.T) {
+	untargeted := benchv1alpha1.WorkerPoolSpec{Name: "authentik", Incus: benchv1alpha1.IncusMachineSpec{Flavor: "c4-m8"}}
+	pinned := untargeted
+	pinned.Incus.Target = "@bench"
+
+	wc := wcWithPools(pinned)
+	wc.Spec.Incus.ControlPlane.Target = "@aux"
+
+	tmpl := WorkerLXCMachineTemplate(wc, pinned)
+	if got, _, _ := unstructured.NestedString(tmpl.Object, "spec", "template", "spec", "target"); got != "@bench" {
+		t.Errorf("worker template target = %q, want @bench", got)
+	}
+	cp := ControlPlaneLXCMachineTemplate(wc)
+	if got, _, _ := unstructured.NestedString(cp.Object, "spec", "template", "spec", "target"); got != "@aux" {
+		t.Errorf("control plane template target = %q, want @aux", got)
+	}
+	lb := LXCCluster(wc)
+	if got, _, _ := unstructured.NestedString(lb.Object, "spec", "loadBalancer", "lxc", "instanceSpec", "target"); got != "@aux" {
+		t.Errorf("load balancer target = %q, want @aux", got)
+	}
+
+	plain := WorkerLXCMachineTemplate(wcWithPools(untargeted), untargeted)
+	if _, found, _ := unstructured.NestedString(plain.Object, "spec", "template", "spec", "target"); found {
+		t.Error("untargeted pool rendered a target field")
+	}
+
+	if workerMachineTemplateName(wc, pinned) == workerMachineTemplateName(wcWithPools(untargeted), untargeted) {
+		t.Error("workerMachineTemplateName did not change when a target was set")
+	}
+	// The hash input for an unset target must stay flavor|image, exactly as
+	// before the field existed.
+	h := fnv.New32a()
+	_, _ = h.Write([]byte("c4-m8|" + wcWithPools(untargeted).Spec.Incus.Image))
+	want := fmt.Sprintf("%s-%x", MachineDeploymentName(wc, untargeted), h.Sum32())
+	if got := workerMachineTemplateName(wcWithPools(untargeted), untargeted); got != want {
+		t.Errorf("untargeted template name = %q, want pre-existing %q", got, want)
 	}
 }

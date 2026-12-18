@@ -140,6 +140,10 @@ function roleLabel(role: WorkerPoolRole | undefined): string {
 // this one.
 const MIN_MONITORING_FLAVOR = "c4-m8";
 
+// Shown next to both "Incus target" inputs (control plane and worker pools).
+const INCUS_TARGET_HELP =
+    'Incus cluster member, or "@group" for a cluster group. Pin benchmark pools to hosts with the same CPU so runs stay comparable. Empty lets Incus choose.';
+
 function flavorMemoryGi(flavor: string | undefined): number {
     const match = /^c\d+-m(\d+)$/.exec(flavor ?? "");
     return match ? Number(match[1]) : 0;
@@ -319,7 +323,12 @@ function ClusterForm({ existing }: { existing?: WorkloadCluster }) {
                                 disabled={locked}
                                 value={spec.incus?.controlPlane?.flavor ?? INSTANCE_FLAVORS[1]}
                                 onChange={(e) =>
-                                    patchIncus({ controlPlane: { flavor: e.target.value } })
+                                    patchIncus({
+                                        controlPlane: {
+                                            ...spec.incus?.controlPlane,
+                                            flavor: e.target.value,
+                                        },
+                                    })
                                 }
                             >
                                 {INSTANCE_FLAVORS.map((f) => (
@@ -328,6 +337,21 @@ function ClusterForm({ existing }: { existing?: WorkloadCluster }) {
                                     </option>
                                 ))}
                             </select>
+                        </Field>
+                        <Field label="Incus target" help={INCUS_TARGET_HELP}>
+                            <input
+                                disabled={locked}
+                                placeholder="any member"
+                                value={spec.incus?.controlPlane?.target ?? ""}
+                                onChange={(e) =>
+                                    patchIncus({
+                                        controlPlane: {
+                                            ...spec.incus?.controlPlane,
+                                            target: e.target.value || undefined,
+                                        },
+                                    })
+                                }
+                            />
                         </Field>
                     </div>
                 </fieldset>
@@ -444,6 +468,20 @@ function ClusterForm({ existing }: { existing?: WorkloadCluster }) {
                                             </option>
                                         ))}
                                     </select>
+                                </Field>
+                                <Field label="Incus target" help={INCUS_TARGET_HELP}>
+                                    <input
+                                        placeholder="any member"
+                                        value={pool.incus?.target ?? ""}
+                                        onChange={(e) =>
+                                            patchPool(i, {
+                                                incus: {
+                                                    ...pool.incus,
+                                                    target: e.target.value || undefined,
+                                                },
+                                            })
+                                        }
+                                    />
                                 </Field>
                             </div>
                             <div className="fields">
@@ -824,6 +862,10 @@ export function ClusterViewPage() {
                                 label: "Flavor",
                                 render: (p) =>
                                     p.incus?.flavor ? flavorLabel(p.incus.flavor) : "-",
+                            },
+                            {
+                                label: "Incus target",
+                                render: (p) => p.incus?.target ?? "any",
                             },
                         ]}
                     />

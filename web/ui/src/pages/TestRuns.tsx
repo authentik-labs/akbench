@@ -7,7 +7,7 @@ import { Alert, confirmAndRun, Empty, formatTimestamp, Page, Table } from "../co
 import { metricsAnchorFromRuns, newestFirst } from "../format";
 import { shellLinkForCluster } from "../shell/links";
 import { printReport } from "../theme";
-import { testCaseDeployments, testRunDeployment } from "../types";
+import { hardwareDiffers, testCaseDeployments, testRunDeployment } from "../types";
 import { useResource } from "../useResource";
 
 // Test runs are created by "Run now" on a Quick test case, never by hand -
@@ -193,6 +193,13 @@ export function TestRunViewPage() {
                     </Link>
                 </div>
             )}
+            {hardwareDiffers(batch) && (
+                <Alert kind="info">
+                    These runs' pods ran on different CPUs, so differences between targets may come
+                    from the hardware. Pin the benchmark pools with an Incus target on the workload
+                    cluster.
+                </Alert>
+            )}
             {run.data && (
                 <div className="panel">
                     <div className="row" style={{ marginBottom: 8 }}>
@@ -217,6 +224,31 @@ export function TestRunViewPage() {
                     <ConditionList conditions={status?.conditions} />
                     <ActivityLog path="testruns" name={name} />
                 </div>
+            )}
+            {status?.hardware && status.hardware.length > 0 && (
+                <>
+                    <h2>Hardware</h2>
+                    <Table
+                        rows={status.hardware}
+                        rowKey={(h) => `${h.role}/${h.node}`}
+                        empty="No hardware recorded."
+                        columns={[
+                            { label: "Role", render: (h) => h.role },
+                            {
+                                label: "Node",
+                                render: (h) => <span className="mono">{h.node}</span>,
+                            },
+                            {
+                                label: "Incus host",
+                                render: (h) => h.host || <span className="muted">-</span>,
+                            },
+                            {
+                                label: "CPU",
+                                render: (h) => h.cpuModel || <span className="muted">-</span>,
+                            },
+                        ]}
+                    />
+                </>
             )}
             <h2>Metrics</h2>
             {!anchor || !testCaseName ? (

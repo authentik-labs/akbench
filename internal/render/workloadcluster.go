@@ -80,7 +80,8 @@ func controlPlaneMachineTemplateName(wc *benchv1alpha1.WorkloadCluster) string {
 	return ControlPlaneName(wc)
 }
 
-// workerMachineTemplateName includes a short hash of the pool's flavor/image:
+// workerMachineTemplateName includes a short hash of the pool's flavor/image/
+// target:
 // LXCMachineTemplates are meant to be immutable once a MachineDeployment
 // references them (editing one in place doesn't trigger Cluster API's
 // rolling-replace machinery, only pointing the MachineDeployment at a
@@ -92,7 +93,13 @@ func workerMachineTemplateName(wc *benchv1alpha1.WorkloadCluster, pool benchv1al
 	if wc.Spec.Incus != nil {
 		image = wc.Spec.Incus.Image
 	}
-	_, _ = h.Write([]byte(pool.Incus.Flavor + "|" + image))
+	key := pool.Incus.Flavor + "|" + image
+	// Only folded in when set, so pools that predate the field keep their
+	// existing template name and aren't rolled by an operator upgrade.
+	if pool.Incus.Target != "" {
+		key += "|" + pool.Incus.Target
+	}
+	_, _ = h.Write([]byte(key))
 	return fmt.Sprintf("%s-%x", MachineDeploymentName(wc, pool), h.Sum32())
 }
 
@@ -252,6 +259,9 @@ func LXCCluster(wc *benchv1alpha1.WorkloadCluster) *unstructured.Unstructured {
 	u.SetNamespace(wc.Namespace)
 	_ = unstructured.SetNestedField(u.Object, incus.ControlPlane.Flavor, "spec", "loadBalancer", "lxc", "instanceSpec", "flavor")
 	_ = unstructured.SetNestedStringSlice(u.Object, incus.Profiles, "spec", "loadBalancer", "lxc", "instanceSpec", "profiles")
+	if incus.ControlPlane.Target != "" {
+		_ = unstructured.SetNestedField(u.Object, incus.ControlPlane.Target, "spec", "loadBalancer", "lxc", "instanceSpec", "target")
+	}
 	_ = unstructured.SetNestedField(u.Object, incus.LXCSecretRef.Name, "spec", "secretRef", "name")
 	_ = unstructured.SetNestedField(u.Object, dualStackHAProxyConfigTemplate, "spec", "loadBalancer", "lxc", "customHAProxyConfigTemplate")
 	return u
@@ -291,8 +301,8 @@ func LXCClusterGVK() schema.GroupVersionKind {
 
 // lxcMachineTemplateObject builds one LXCMachineTemplate - the same shape for
 // both the control plane and the worker MachineDeployment, only the
-// name/flavor differ.
-func lxcMachineTemplateObject(wc *benchv1alpha1.WorkloadCluster, name string, flavor string) *unstructured.Unstructured {
+// name/flavor/target differ.
+func lxcMachineTemplateObject(wc *benchv1alpha1.WorkloadCluster, name string, machine benchv1alpha1.IncusMachineSpec) *unstructured.Unstructured {
 	incus := wc.Spec.Incus
 	u := &unstructured.Unstructured{}
 	u.SetAPIVersion(lxcInfraAPIVersion)
@@ -300,7 +310,10 @@ func lxcMachineTemplateObject(wc *benchv1alpha1.WorkloadCluster, name string, fl
 	u.SetName(name)
 	u.SetNamespace(wc.Namespace)
 	_ = unstructured.SetNestedSlice(u.Object, []any{}, "spec", "template", "spec", "devices")
-	_ = unstructured.SetNestedField(u.Object, flavor, "spec", "template", "spec", "flavor")
+	_ = unstructured.SetNestedField(u.Object, machine.Flavor, "spec", "template", "spec", "flavor")
+	if machine.Target != "" {
+		_ = unstructured.SetNestedField(u.Object, machine.Target, "spec", "template", "spec", "target")
+	}
 	_ = unstructured.SetNestedField(u.Object, incus.Image, "spec", "template", "spec", "image", "name")
 	_ = unstructured.SetNestedField(u.Object, "virtual-machine", "spec", "template", "spec", "instanceType")
 	_ = unstructured.SetNestedStringSlice(u.Object, incus.Profiles, "spec", "template", "spec", "profiles")
@@ -310,11 +323,11 @@ func lxcMachineTemplateObject(wc *benchv1alpha1.WorkloadCluster, name string, fl
 // ControlPlaneLXCMachineTemplate and WorkerLXCMachineTemplate are the two
 // LXCMachineTemplates a WorkloadCluster owns.
 func ControlPlaneLXCMachineTemplate(wc *benchv1alpha1.WorkloadCluster) *unstructured.Unstructured {
-	return lxcMachineTemplateObject(wc, controlPlaneMachineTemplateName(wc), wc.Spec.Incus.ControlPlane.Flavor)
+	return lxcMachineTemplateObject(wc, controlPlaneMachineTemplateName(wc), wc.Spec.Incus.ControlPlane)
 }
 
 func WorkerLXCMachineTemplate(wc *benchv1alpha1.WorkloadCluster, pool benchv1alpha1.WorkerPoolSpec) *unstructured.Unstructured {
-	return lxcMachineTemplateObject(wc, workerMachineTemplateName(wc, pool), pool.Incus.Flavor)
+	return lxcMachineTemplateObject(wc, workerMachineTemplateName(wc, pool), pool.Incus)
 }
 
 // KubeadmControlPlane renders the control plane: kubeadmConfigSpec is shared

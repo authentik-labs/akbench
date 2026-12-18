@@ -41,6 +41,20 @@ type IncusMachineSpec struct {
 	// +kubebuilder:default="c2-m4"
 	// +optional
 	Flavor string `json:"flavor,omitempty"`
+
+	// target pins these machines to part of an Incus cluster: a member name,
+	// or "@<group>" for an Incus cluster group. Unset leaves placement to
+	// Incus's own scheduler, which on a cluster with mixed hardware can put
+	// a benchmark node on a host with a different CPU than the last run's.
+	// Ignored by a standalone (non-clustered) Incus server.
+	//
+	// Changing it on a worker pool rolls that pool's machines onto the new
+	// target. On spec.incus.controlPlane it also places the control plane's
+	// load balancer, and like the control plane's flavor it only applies when
+	// the cluster is created.
+	// +kubebuilder:validation:Pattern=`^@?[A-Za-z0-9]([-_.A-Za-z0-9]*[A-Za-z0-9])?$`
+	// +optional
+	Target string `json:"target,omitempty"`
 }
 
 // IncusProviderSpec configures provisioning via the Incus/LXC infrastructure

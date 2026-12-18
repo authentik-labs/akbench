@@ -22,7 +22,11 @@ What each component does.
   `<name>-kubeconfig` Secret) back onto its own status. Control-plane size
   and Kubernetes version are create-once; a worker pool's own `replicas`/
   flavor are a supported day-2 edit, applied in place
-  (`applyMachineDeploymentPool`). A pool can also opt into
+  (`applyMachineDeploymentPool`). `incus.target` (a member name, or
+  `@group` for an Incus cluster group) pins a pool's VMs, or the control
+  plane and its load balancer, to part of an Incus cluster. Use it to keep
+  benchmark pools on hosts with the same CPU. Editing it on a pool rolls
+  that pool. A pool can also opt into
   `spec.autoscaling{minReplicas,maxReplicas}`, which installs
   [cluster-autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler/cloudprovider/clusterapi)
   for it (one instance per `WorkloadCluster` that uses it, torn down again
@@ -89,7 +93,8 @@ What each component does.
   release run. Only a change against the median or the release that exceeds
   both the metric's night-to-night noise (3 robust standard deviations,
   at least 5%) and a per-unit absolute floor is flagged; the previous night
-  is shown for context only. A run's TestCase (and
+  is shown for context only. A night without regressions or an error
+  isn't posted; a release run always is. A run's TestCase (and
   its deployments) stays archived until the next run starts. The
   `bench.goauthentik.io/run-release=<version>` annotation runs a release
   through the same test (the report's release baseline);
