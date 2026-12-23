@@ -16,7 +16,7 @@ require (
 	github.com/google/pprof v0.0.0-20261211224611-a146631e369a
 	github.com/lxc/incus/v7 v7.8.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/onsi/ginkgo/v2 v2.39.0
+	github.com/onsi/ginkgo/v2 v2.39.1
 	github.com/onsi/gomega v1.47.1
 	github.com/prometheus/common v0.74.0
 	go.yaml.in/yaml/v3 v3.0.6
