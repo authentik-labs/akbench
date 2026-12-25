@@ -331,7 +331,7 @@ func KubePrometheusStackHelmRelease(wc *benchv1alpha1.WorkloadCluster, values *a
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   kubePrometheusStackChartName,
 					Version: kubePrometheusStackChart.Version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      kubePrometheusStackHelmRepositoryName,
 						Namespace: wc.Namespace,

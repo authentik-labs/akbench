@@ -73,7 +73,7 @@ func observabilityHelmRelease(wc *benchv1alpha1.WorkloadCluster, release, chart,
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   chart,
 					Version: version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      repository,
 						Namespace: wc.Namespace,
