@@ -13,10 +13,10 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	github.com/google/jsonschema-go v0.4.4
-	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b
+	github.com/google/pprof v0.0.0-20261226191747-6a9d7e0fa8d5
 	github.com/lxc/incus/v7 v7.8.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/onsi/ginkgo/v2 v2.40.4
+	github.com/onsi/ginkgo/v2 v2.41.0
 	github.com/onsi/gomega v1.47.6
 	github.com/prometheus/common v0.75.0
 	go.yaml.in/yaml/v3 v3.0.6
