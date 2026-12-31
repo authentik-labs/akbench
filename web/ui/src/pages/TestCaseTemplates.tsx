@@ -1,10 +1,21 @@
 import { api } from "../api";
 import { ActivityLog } from "../components/ActivityLog";
 import { CodeEditor } from "../components/CodeEditor";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { ObjectYaml } from "../components/ObjectYaml";
-import { StatusBadge } from "../components/Status";
+import { ConditionList, StatusBadge } from "../components/Status";
 import { toast } from "../components/Toast";
-import { Alert, confirmAndRun, Empty, errorMessage, Field, Page, Table } from "../components/ui";
+import {
+    Alert,
+    confirmAndRun,
+    Empty,
+    errorMessage,
+    Field,
+    Page,
+    Section,
+    Table,
+} from "../components/ui";
 import { k8sNameInput } from "../github";
 import {
     isParent,
@@ -26,10 +37,11 @@ export function TestCaseTemplatesPage() {
     const templates = useResource(() => api.testCaseTemplates(), [], 5000, "TestCaseTemplate");
     return (
         <Page
-            title="Test case templates"
-            subtitle="Reusable k6 scripts a test case selects by name."
+            title="Templates"
+            subtitle="k6 scripts that test cases pick from."
             actions={
                 <Link className="button primary" to="/testcasetemplates/new">
+                    <Icon name="add" />
                     New template
                 </Link>
             }
@@ -43,7 +55,7 @@ export function TestCaseTemplatesPage() {
                     {
                         label: "Name",
                         render: (t) => (
-                            <Link to={`/testcasetemplates/${t.metadata.name}`}>
+                            <Link className="name" to={`/testcasetemplates/${t.metadata.name}`}>
                                 {t.metadata.name}
                             </Link>
                         ),
@@ -69,15 +81,11 @@ export function TestCaseTemplatesPage() {
                         label: "",
                         className: "actions",
                         render: (t) => (
-                            <span className="row" style={{ justifyContent: "flex-end" }}>
-                                <Link
-                                    className="button small"
-                                    to={`/testcasetemplates/${t.metadata.name}/edit`}
-                                >
-                                    Edit
-                                </Link>
+                            <Menu label={`Actions for ${t.metadata.name}`}>
+                                <Link to={`/testcasetemplates/${t.metadata.name}/edit`}>Edit</Link>
+                                <hr />
                                 <button
-                                    className="small danger"
+                                    className="danger"
                                     onClick={() =>
                                         void confirmAndRun(
                                             {
@@ -94,7 +102,7 @@ export function TestCaseTemplatesPage() {
                                 >
                                     Delete
                                 </button>
-                            </span>
+                            </Menu>
                         ),
                     },
                 ]}
@@ -157,37 +165,39 @@ function TestCaseTemplateForm({ existing }: { existing?: TestCaseTemplate }) {
                         />
                     </Field>
                 </div>
-                <p className="muted" style={{ marginTop: 8 }}>
-                    Dependencies, provisioned for every test case using this template:
-                </p>
-                <div className="row" style={{ marginBottom: 16 }}>
-                    {(Object.keys(testCaseDependencies) as TestCaseDependency[]).map((dep) => (
-                        <label key={dep} className="check">
-                            <input
-                                type="checkbox"
-                                checked={spec.dependencies?.includes(dep) ?? false}
-                                onChange={(e) =>
-                                    patch({
-                                        dependencies: e.target.checked
-                                            ? [...(spec.dependencies ?? []), dep]
-                                            : spec.dependencies?.filter((d) => d !== dep),
-                                    })
-                                }
-                            />
-                            {testCaseDependencies[dep]}
-                        </label>
-                    ))}
-                </div>
-                <p className="muted">
-                    k6 script (TypeScript), mirrored verbatim into every test case selecting this
-                    template.
-                </p>
-                <CodeEditor
-                    language="typescript"
-                    height="500px"
-                    value={spec.script}
-                    onChange={(v) => patch({ script: v })}
-                />
+                <fieldset>
+                    <legend>Dependencies</legend>
+                    <p className="muted">
+                        Set up on the deployment for every test case using this template.
+                    </p>
+                    <div className="row">
+                        {(Object.keys(testCaseDependencies) as TestCaseDependency[]).map((dep) => (
+                            <label key={dep} className="check">
+                                <input
+                                    type="checkbox"
+                                    checked={spec.dependencies?.includes(dep) ?? false}
+                                    onChange={(e) =>
+                                        patch({
+                                            dependencies: e.target.checked
+                                                ? [...(spec.dependencies ?? []), dep]
+                                                : spec.dependencies?.filter((d) => d !== dep),
+                                        })
+                                    }
+                                />
+                                {testCaseDependencies[dep]}
+                            </label>
+                        ))}
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>k6 script</legend>
+                    <CodeEditor
+                        language="typescript"
+                        height="500px"
+                        value={spec.script}
+                        onChange={(v) => patch({ script: v })}
+                    />
+                </fieldset>
                 <div className="form-actions">
                     <button type="submit" className="primary" disabled={saving}>
                         {saving ? "Saving…" : existing ? "Save changes" : "Create template"}
@@ -235,7 +245,27 @@ export function TestCaseTemplateViewPage() {
     return (
         <Page
             title={name}
-            subtitle={t?.spec.description}
+            status={
+                t && (
+                    <StatusBadge
+                        kind="testcasetemplate"
+                        name={name}
+                        namespace={t.metadata.namespace}
+                        phase={t.status?.phase}
+                        conditions={t.status?.conditions}
+                    />
+                )
+            }
+            subtitle={
+                t && (
+                    <>
+                        {t.spec.description}
+                        {t.spec.dependencies?.length
+                            ? ` · sets up ${dependencyLabels(t.spec.dependencies)}`
+                            : null}
+                    </>
+                )
+            }
             actions={
                 <Link className="button" to={`/testcasetemplates/${name}/edit`}>
                     Edit
@@ -244,49 +274,34 @@ export function TestCaseTemplateViewPage() {
         >
             <Alert>{template.error}</Alert>
             {t && (
-                <div className="row" style={{ marginBottom: 8 }}>
-                    <StatusBadge
-                        kind="testcasetemplate"
-                        name={name}
-                        namespace={t.metadata.namespace}
-                        phase={t.status?.phase}
-                        conditions={t.status?.conditions}
-                    />
-                    {t.spec.dependencies?.length ? (
-                        <span className="muted">
-                            Provisions {dependencyLabels(t.spec.dependencies)}
-                        </span>
-                    ) : null}
-                </div>
-            )}
-            {t && (
-                <div className="panel">
-                    <ActivityLog path="testcasetemplates" name={name} />
-                </div>
-            )}
-            <h2>Used by</h2>
-            {users.length === 0 ? (
-                <Empty>No test cases use this template yet.</Empty>
-            ) : (
-                <div className="row">
-                    {users.map((tc) => (
-                        <Link
-                            key={tc.metadata.name}
-                            className="button small"
-                            to={`/testcases/${tc.metadata.name}`}
-                        >
-                            {tc.metadata.name}
-                        </Link>
-                    ))}
-                </div>
-            )}
-            {t && (
                 <>
-                    <h2>Script</h2>
-                    <pre className="yaml">{t.spec.script}</pre>
+                    <Section id="script" title="Script">
+                        <pre className="yaml">{t.spec.script}</pre>
+                    </Section>
+                    <Section id="used-by" title="Used by">
+                        {users.length === 0 ? (
+                            <Empty>No test cases use this template yet.</Empty>
+                        ) : (
+                            <div className="chips">
+                                {users.map((tc) => (
+                                    <Link
+                                        key={tc.metadata.name}
+                                        className="chip"
+                                        to={`/testcases/${tc.metadata.name}`}
+                                    >
+                                        {tc.metadata.name}
+                                    </Link>
+                                ))}
+                            </div>
+                        )}
+                    </Section>
+                    <Section id="status" title="Status">
+                        <ConditionList conditions={t.status?.conditions} />
+                        <ActivityLog path="testcasetemplates" name={name} />
+                        <ObjectYaml object={t} />
+                    </Section>
                 </>
             )}
-            <ObjectYaml object={t} />
         </Page>
     );
 }

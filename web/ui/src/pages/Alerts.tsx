@@ -1,5 +1,15 @@
 import { api } from "../api";
-import { Alert as AlertBanner, formatTimestamp, Page, Table } from "../components/ui";
+import { Menu } from "../components/Menu";
+import {
+    ago,
+    Alert as AlertBanner,
+    Column,
+    Empty,
+    Loading,
+    Page,
+    Section,
+    Table,
+} from "../components/ui";
 import { shellLinkForCluster } from "../shell/links";
 import { Alert } from "../types";
 import { useResource } from "../useResource";
@@ -11,105 +21,111 @@ import { useResource } from "../useResource";
 // see render.defaultAlertmanagerConfig's own doc comment), so this page is
 // currently the only place firing alerts are visible at all.
 //
-// Grouped by cluster then namespace rather than one flat table: an alert's
-// own cluster/namespace is exactly the scope a human investigating it is
-// about to `kubectl` into, so that's the natural way to scan a page that can
-// otherwise mix a dozen unrelated components' alerts together. A handful of
-// alerts are cluster-scoped and carry no namespace at all (etcd, node-level
-// alerts) - those get their own "(cluster-scoped)" group per
-// cluster rather than being dropped or miscategorized.
+// One table per cluster, since that is what a human investigating an alert is
+// about to `kubectl` into, worst severity first. Cluster-scoped alerts (etcd,
+// node-level ones) carry no namespace.
 import { Link } from "react-router";
 
-const CLUSTER_SCOPED = "(cluster-scoped)";
+const SEVERITY_ORDER = ["critical", "warning", "info"];
 
-function stateClass(state: string): string {
-    switch (state) {
-        case "active":
+function severityRank(a: Alert): number {
+    const rank = SEVERITY_ORDER.indexOf(a.labels.severity ?? "");
+    return rank === -1 ? SEVERITY_ORDER.length : rank;
+}
+
+function severityClass(severity: string | undefined): string {
+    switch (severity) {
+        case "critical":
             return "err";
-        case "suppressed":
-            return "info";
+        case "warning":
+            return "warn";
         default:
             return "neutral";
     }
 }
 
-// groupByClusterThenNamespace returns clusters in the order they were first
-// seen (cheap to compute, stable enough for a page that reloads every 15s),
-// each with its namespaces sorted alphabetically except CLUSTER_SCOPED last -
-// cluster-wide alerts are context for the namespaced ones above them, not the
-// first thing worth scanning.
-function groupByClusterThenNamespace(alerts: Alert[]): [string, [string, Alert[]][]][] {
-    const byCluster = new Map<string, Map<string, Alert[]>>();
+function severityLabel(severity = "unknown"): string {
+    return severity.charAt(0).toUpperCase() + severity.slice(1);
+}
+
+/** groupByCluster keeps clusters in the order they were first seen, each worst and newest first. */
+function groupByCluster(alerts: Alert[]): [string, Alert[]][] {
+    const byCluster = new Map<string, Alert[]>();
     for (const a of alerts) {
-        const namespace = a.labels.namespace || CLUSTER_SCOPED;
-        if (!byCluster.has(a.cluster)) {
-            byCluster.set(a.cluster, new Map());
-        }
-        const byNamespace = byCluster.get(a.cluster)!;
-        if (!byNamespace.has(namespace)) {
-            byNamespace.set(namespace, []);
-        }
-        byNamespace.get(namespace)!.push(a);
+        byCluster.set(a.cluster, [...(byCluster.get(a.cluster) ?? []), a]);
     }
-    return [...byCluster.entries()].map(([cluster, byNamespace]) => [
+    return [...byCluster].map(([cluster, items]) => [
         cluster,
-        [...byNamespace.entries()].sort(([a], [b]) =>
-            a === CLUSTER_SCOPED ? 1 : b === CLUSTER_SCOPED ? -1 : a.localeCompare(b),
+        items.sort(
+            (a, b) => severityRank(a) - severityRank(b) || b.startsAt.localeCompare(a.startsAt),
         ),
     ]);
 }
 
-function alertColumns(cluster: string) {
-    return [
-        {
-            label: "Alert",
-            render: (a: Alert) => (
-                <>
-                    <strong>{a.labels.alertname}</strong>
-                    {a.annotations.summary && <div className="muted">{a.annotations.summary}</div>}
-                    <details>
-                        <summary className="muted" style={{ margin: "4px 0", fontWeight: 400 }}>
-                            Labels
-                        </summary>
-                        <div className="mono" style={{ fontSize: 12 }}>
-                            {Object.entries(a.labels)
-                                .sort(([x], [y]) => x.localeCompare(y))
-                                .map(([k, v]) => (
-                                    <div key={k}>
-                                        {k}=<strong>{v}</strong>
-                                    </div>
-                                ))}
-                        </div>
-                    </details>
-                </>
-            ),
-        },
-        { label: "Severity", render: (a: Alert) => a.labels.severity ?? "unknown" },
-        {
-            label: "State",
-            render: (a: Alert) => <span className={`badge ${stateClass(a.state)}`}>{a.state}</span>,
-        },
-        { label: "Since", render: (a: Alert) => formatTimestamp(a.startsAt) },
-        {
-            label: "",
-            className: "actions",
-            render: () => (
-                <Link className="button small" to={shellLinkForCluster(cluster)}>
-                    Shell
+const columns: Column<Alert>[] = [
+    {
+        label: "Severity",
+        className: "col-short",
+        render: (a) => (
+            <span className={`badge ${severityClass(a.labels.severity)}`}>
+                {severityLabel(a.labels.severity)}
+            </span>
+        ),
+    },
+    {
+        label: "Alert",
+        render: (a) => (
+            <>
+                <strong>{a.labels.alertname}</strong>
+                {a.state === "suppressed" && <span className="muted"> Silenced</span>}
+                {a.annotations.summary && <div className="muted">{a.annotations.summary}</div>}
+                <details>
+                    <summary>Labels</summary>
+                    <dl className="summary mono">
+                        {Object.entries(a.labels)
+                            .sort(([x], [y]) => x.localeCompare(y))
+                            .map(([k, v]) => (
+                                <div key={k}>
+                                    <dt>{k}</dt>
+                                    <dd>{v}</dd>
+                                </div>
+                            ))}
+                    </dl>
+                </details>
+            </>
+        ),
+    },
+    {
+        label: "Namespace",
+        className: "col-medium",
+        render: (a) => a.labels.namespace ?? <span className="muted">Whole cluster</span>,
+    },
+    {
+        label: "Since",
+        className: "col-short",
+        render: (a) => <span className="nowrap">{ago(a.startsAt)}</span>,
+    },
+    {
+        label: "",
+        className: "actions",
+        render: (a) => (
+            <Menu label={`Actions for ${a.labels.alertname}`}>
+                <Link to={shellLinkForCluster(a.cluster, undefined, a.labels.namespace)}>
+                    Open shell
                 </Link>
-            ),
-        },
-    ];
-}
+            </Menu>
+        ),
+    },
+];
 
 export function AlertsPage() {
     const alerts = useResource(() => api.alerts(), [], 15000);
-    const grouped = alerts.data && groupByClusterThenNamespace(alerts.data.items);
+    const grouped = alerts.data && groupByCluster(alerts.data.items);
 
     return (
         <Page
             title="Alerts"
-            subtitle="Firing alerts across every cluster's own Alertmanager - there is no notification channel configured yet, so this is the only place to see them."
+            subtitle="Firing on any cluster. Nothing sends notifications yet, so this is the only place to see them."
         >
             <AlertBanner>{alerts.error}</AlertBanner>
             {Object.entries(alerts.data?.unhealthy ?? {}).map(([cluster, reason]) => (
@@ -117,34 +133,25 @@ export function AlertsPage() {
                     <Link to={`/clusters/${cluster}`}>{cluster}</Link>: {reason}
                 </AlertBanner>
             ))}
-            {grouped && grouped.length === 0 && (
-                <p className="muted">No alerts firing right now.</p>
-            )}
-            {grouped?.map(([cluster, byNamespace]) => (
-                <div key={cluster} className="panel">
-                    <h2>
-                        <Link to={`/clusters/${cluster}`}>{cluster}</Link>
-                    </h2>
-                    {byNamespace.map(([namespace, items]) => (
-                        <div key={namespace} style={{ marginBottom: 16 }}>
-                            <h3>
-                                {namespace === CLUSTER_SCOPED ? (
-                                    CLUSTER_SCOPED
-                                ) : (
-                                    <code>{namespace}</code>
-                                )}
-                            </h3>
-                            <Table
-                                rows={[...items].sort((a, b) =>
-                                    b.startsAt.localeCompare(a.startsAt),
-                                )}
-                                rowKey={(a) => `${a.cluster}/${a.labels.alertname}/${a.startsAt}`}
-                                empty=""
-                                columns={alertColumns(cluster)}
-                            />
-                        </div>
-                    ))}
-                </div>
+            {!grouped && !alerts.error && <Loading />}
+            {grouped?.length === 0 && <Empty>No alerts firing.</Empty>}
+            {grouped?.map(([cluster, items]) => (
+                <Section
+                    key={cluster}
+                    id={`alerts-${cluster}`}
+                    title={<Link to={`/clusters/${cluster}`}>{cluster}</Link>}
+                >
+                    <Table
+                        rows={items}
+                        rowKey={(a) =>
+                            Object.entries(a.labels)
+                                .map((l) => l.join("="))
+                                .join() + a.startsAt
+                        }
+                        empty=""
+                        columns={columns}
+                    />
+                </Section>
             ))}
         </Page>
     );

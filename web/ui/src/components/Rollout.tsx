@@ -8,7 +8,7 @@ import { AuthentikDeployment, ObjectEvent, RolloutPod, TestCase } from "../types
 import { useResource } from "../useResource";
 import { formatLogTime } from "./ActivityLog";
 import { StatusBadge } from "./Status";
-import { errorMessage } from "./ui";
+import { Alert, errorMessage } from "./ui";
 
 import { Fragment } from "react";
 import { Link } from "react-router";
@@ -57,107 +57,107 @@ export function Rollout({
     return (
         <div className="activity">
             <h3>Rollout</h3>
-            <table className="table">
-                <thead>
-                    <tr>
-                        <th>Object</th>
-                        <th>Status</th>
-                        <th>Ready</th>
-                        <th>Restarts</th>
-                        <th>Node</th>
-                        <th>Age</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {testCase && (
+            <div className="table-scroll">
+                <table className="table">
+                    <thead>
                         <tr>
-                            <td className="mono">testcase/{tcName}</td>
-                            <td>
-                                <StatusBadge
-                                    kind="testcase"
-                                    name={testCase.metadata.name}
-                                    namespace={testCase.metadata.namespace}
-                                    phase={testCase.status?.phase}
-                                    conditions={testCase.status?.conditions}
-                                />
-                            </td>
-                            <td colSpan={3} />
-                            <td className="mono">
-                                {formatLogTime(testCase.metadata.creationTimestamp)}
-                            </td>
+                            <th>Object</th>
+                            <th>Status</th>
+                            <th>Ready</th>
+                            <th>Restarts</th>
+                            <th>Node</th>
+                            <th>Age</th>
                         </tr>
-                    )}
-                    {deployments.map((d, i) => {
-                        const result = rollouts.data?.[i];
-                        const r = result?.status === "fulfilled" ? result.value : undefined;
-                        return (
-                            <Fragment key={d.metadata.name}>
-                                <tr>
-                                    <td className="mono">
-                                        <Link to={`/deployments/${d.metadata.name}`}>
-                                            deployment/{d.metadata.name}
-                                        </Link>
-                                        {r && (
-                                            <span className="muted">
-                                                {" "}
-                                                {r.cluster} / {r.namespace}
-                                            </span>
-                                        )}
-                                    </td>
-                                    <td>
-                                        <StatusBadge
-                                            kind="authentikdeployment"
-                                            name={d.metadata.name}
-                                            namespace={d.metadata.namespace}
-                                            phase={d.status?.phase}
-                                            conditions={d.status?.conditions}
-                                        />
-                                        {result?.status === "rejected" && (
-                                            <span className="muted">
-                                                {" "}
-                                                {errorMessage(result.reason)}
-                                            </span>
-                                        )}
-                                    </td>
-                                    <td colSpan={3}>
-                                        {r?.pods.length === 0 && (
-                                            <span className="muted">No pods yet.</span>
-                                        )}
-                                    </td>
-                                    <td className="mono">
-                                        {formatLogTime(d.metadata.creationTimestamp)}
-                                    </td>
-                                </tr>
-                                {r?.pods.map((p) => {
-                                    const badge = podBadge(p);
-                                    return (
-                                        <tr key={p.name}>
-                                            <td className="mono" style={{ paddingLeft: 28 }}>
-                                                {p.name}
-                                            </td>
-                                            <td>
-                                                <span className={`badge ${badge.cls}`}>
-                                                    {badge.label}
+                    </thead>
+                    <tbody>
+                        {testCase && (
+                            <tr>
+                                <td className="mono">testcase/{tcName}</td>
+                                <td>
+                                    <StatusBadge
+                                        kind="testcase"
+                                        name={testCase.metadata.name}
+                                        namespace={testCase.metadata.namespace}
+                                        phase={testCase.status?.phase}
+                                        conditions={testCase.status?.conditions}
+                                    />
+                                </td>
+                                <td colSpan={3} />
+                                <td className="mono">
+                                    {formatLogTime(testCase.metadata.creationTimestamp)}
+                                </td>
+                            </tr>
+                        )}
+                        {deployments.map((d, i) => {
+                            const result = rollouts.data?.[i];
+                            const r = result?.status === "fulfilled" ? result.value : undefined;
+                            return (
+                                <Fragment key={d.metadata.name}>
+                                    <tr>
+                                        <td className="mono">
+                                            <Link to={`/deployments/${d.metadata.name}`}>
+                                                deployment/{d.metadata.name}
+                                            </Link>
+                                            {r && (
+                                                <span className="muted">
+                                                    {" "}
+                                                    {r.cluster} / {r.namespace}
                                                 </span>
-                                                {p.message && (
-                                                    <span className="muted"> {p.message}</span>
-                                                )}
-                                            </td>
-                                            <td className="mono">{p.ready}</td>
-                                            <td className="mono">{p.restarts}</td>
-                                            <td className="mono">{p.node ?? "-"}</td>
-                                            <td className="mono">{formatLogTime(p.created)}</td>
-                                        </tr>
-                                    );
-                                })}
-                            </Fragment>
-                        );
-                    })}
-                </tbody>
-            </table>
-            {tcEvents.error && <div className="alert error">{tcEvents.error}</div>}
+                                            )}
+                                        </td>
+                                        <td>
+                                            <StatusBadge
+                                                kind="authentikdeployment"
+                                                name={d.metadata.name}
+                                                namespace={d.metadata.namespace}
+                                                phase={d.status?.phase}
+                                                conditions={d.status?.conditions}
+                                            />
+                                            {result?.status === "rejected" && (
+                                                <span className="muted">
+                                                    {" "}
+                                                    {errorMessage(result.reason)}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td colSpan={3}>
+                                            {r?.pods.length === 0 && (
+                                                <span className="muted">No pods yet.</span>
+                                            )}
+                                        </td>
+                                        <td className="mono">
+                                            {formatLogTime(d.metadata.creationTimestamp)}
+                                        </td>
+                                    </tr>
+                                    {r?.pods.map((p) => {
+                                        const badge = podBadge(p);
+                                        return (
+                                            <tr key={p.name}>
+                                                <td className="mono nested">{p.name}</td>
+                                                <td>
+                                                    <span className={`badge ${badge.cls}`}>
+                                                        {badge.label}
+                                                    </span>
+                                                    {p.message && (
+                                                        <span className="muted"> {p.message}</span>
+                                                    )}
+                                                </td>
+                                                <td className="mono">{p.ready}</td>
+                                                <td className="mono">{p.restarts}</td>
+                                                <td className="mono">{p.node ?? "-"}</td>
+                                                <td className="mono">{formatLogTime(p.created)}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </Fragment>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+            <Alert>{tcEvents.error}</Alert>
             {events.length > 0 && (
-                <ol className="log" style={{ marginTop: 8 }}>
+                <ol className="log">
                     {events.map((ev, i) => (
                         <li
                             key={`${ev.lastSeen}-${ev.object}-${ev.reason}-${i}`}

@@ -1,5 +1,6 @@
 import { api } from "./api";
 import { useAuth } from "./auth";
+import { Icon, IconName } from "./components/Icon";
 import { buildLabel } from "./format";
 import { APP_TITLE, useDocumentTitle } from "./title";
 import { useResource } from "./useResource";
@@ -17,34 +18,37 @@ const ShellWorkspace = lazy(async () => ({
 // infrastructure tests run on, set up once and rarely touched. One-off
 // actions (comparing a PR or branch) are buttons on the pages they belong to,
 // not destinations of their own.
-type NavSection = { label?: string; items: { to: string; label: string; end?: boolean }[] };
+type NavSection = {
+    label?: string;
+    items: { to: string; icon: IconName; label: string; end?: boolean }[];
+};
 
 const navSections: NavSection[] = [
-    { items: [{ to: "/", label: "Dashboard", end: true }] },
+    { items: [{ to: "/", icon: "home", label: "Dashboard", end: true }] },
     {
         label: "Testing",
         items: [
-            { to: "/deployments", label: "Deployments" },
-            { to: "/testcases", label: "Test cases" },
-            { to: "/testruns", label: "Test runs" },
+            { to: "/deployments", icon: "cube", label: "Deployments" },
+            { to: "/testcases", icon: "chemistry", label: "Test cases" },
+            { to: "/testruns", icon: "play", label: "Test runs" },
         ],
     },
     {
         label: "Analysis",
         items: [
-            { to: "/compare", label: "Compare" },
-            { to: "/nightly", label: "Nightly" },
-            { to: "/alerts", label: "Alerts" },
-            { to: "/grafana", label: "Grafana" },
+            { to: "/compare", icon: "compare", label: "Compare" },
+            { to: "/nightly", icon: "asleep", label: "Nightly" },
+            { to: "/alerts", icon: "notification", label: "Alerts" },
+            { to: "/grafana", icon: "chart--line", label: "Grafana" },
         ],
     },
     {
         label: "Setup",
         items: [
-            { to: "/testcasetemplates", label: "Templates" },
-            { to: "/clusters", label: "Clusters" },
-            { to: "/infrastructure", label: "Providers" },
-            { to: "/shell", label: "Shell" },
+            { to: "/testcasetemplates", icon: "template", label: "Templates" },
+            { to: "/clusters", icon: "kubernetes", label: "Clusters" },
+            { to: "/infrastructure", icon: "cloud", label: "Providers" },
+            { to: "/shell", icon: "terminal", label: "Shell" },
         ],
     },
 ];
@@ -85,6 +89,8 @@ function BuildBadge() {
 }
 
 function NavSectionLinks({ section, onNavigate }: { section: NavSection; onNavigate: () => void }) {
+    const alerts = useResource(() => api.alerts(), [], 30000);
+    const firing = (alerts.data?.items ?? []).filter((a) => a.state === "active").length;
     return (
         <div>
             {section.label && <div className="nav-section-label">{section.label}</div>}
@@ -96,7 +102,11 @@ function NavSectionLinks({ section, onNavigate }: { section: NavSection; onNavig
                     className="nav-link"
                     onClick={onNavigate}
                 >
+                    <Icon name={item.icon} />
                     {item.label}
+                    {item.to === "/alerts" && firing > 0 && (
+                        <span className="nav-count">{firing}</span>
+                    )}
                 </NavLink>
             ))}
         </div>
@@ -122,12 +132,12 @@ export function Layout() {
         <div className="app">
             <header className="mobile-bar">
                 <button
-                    className="small"
+                    className="icon-button"
                     aria-label="Toggle navigation"
                     aria-expanded={navOpen}
                     onClick={() => setNavOpen(!navOpen)}
                 >
-                    ☰
+                    <Icon name="menu" />
                 </button>
                 <img src="/favicon.svg" alt="" />
                 {APP_TITLE}
@@ -146,10 +156,17 @@ export function Layout() {
                     />
                 ))}
                 <div className="sidebar-foot">
-                    <BuildBadge />
-                    {identity && <span>Signed in as {identity}</span>}
-                    <button className="small" onClick={() => void logout()}>
-                        Sign out
+                    <div>
+                        {identity && <div>{identity}</div>}
+                        <BuildBadge />
+                    </div>
+                    <button
+                        className="icon-button"
+                        aria-label="Sign out"
+                        title="Sign out"
+                        onClick={() => void logout()}
+                    >
+                        <Icon name="logout" />
                     </button>
                 </div>
             </nav>

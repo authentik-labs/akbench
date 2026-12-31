@@ -18,6 +18,7 @@ import {
     TestCase,
     testCaseDeployments,
 } from "../types";
+import { Menu } from "./Menu";
 import { Badge } from "./Status";
 
 // One row per deployment a TestCase drives ("target"), side by side - the
@@ -145,6 +146,28 @@ export const TARGET_DETAIL_METRICS = [
 ];
 export const TARGET_METRICS = [...TARGET_HEADLINE_METRICS, ...TARGET_DETAIL_METRICS];
 
+const shortLabels: Record<string, string> = {
+    http_reqs: "Requests/s",
+    iterations: "Transactions/s",
+    iteration_duration_p95: "Transaction p95",
+    http_req_duration_p99: "Request p99",
+    http_req_failed: "Failed requests",
+};
+
+/** A failure rate's change in percentage points: a ratio of two tiny ratios misleads. */
+function PointsDelta({ value }: { value: number }) {
+    const points = value * 100;
+    if (!Number.isFinite(points) || Math.abs(points) < 0.05) {
+        return null;
+    }
+    return (
+        <span className={`delta ${points > 0 ? "worse" : "better"}`}>
+            {points > 0 ? "+" : "−"}
+            {Math.abs(points).toFixed(1)} pp
+        </span>
+    );
+}
+
 export function TargetTable({
     rows,
     metrics,
@@ -155,6 +178,7 @@ export function TargetTable({
     actions,
     loading,
     compact,
+    dashboard,
 }: {
     rows: TargetRow[];
     metrics: CompareMetric[];
@@ -172,31 +196,43 @@ export function TargetTable({
      * second table under a full one. Δs still show against baseline.
      */
     compact?: boolean;
+    dashboard?: boolean;
 }) {
     const columns = metricKeys
         .map((key) => metrics.find((m) => m.key === key))
         .filter((m): m is CompareMetric => m !== undefined);
     const placeholders = loading && columns.length === 0 ? metricKeys.length : 0;
-    const showDelta = (onBaseline !== undefined || compact === true) && rows.length > 1;
-    const showActions = !compact && (actions !== undefined || showDelta);
+    const showDelta =
+        (onBaseline !== undefined || compact === true || dashboard === true) && rows.length > 1;
+    const showActions = !compact && !dashboard && (actions !== undefined || showDelta);
     const baseRow = rows.find((r) => r.target === baseline) ?? rows[0];
     const dark = useDarkTheme();
 
     return (
         <div className="table-scroll">
-            <table className="table">
+            <table className={dashboard ? "table targets-table" : "table"}>
+                {dashboard && (
+                    <colgroup>
+                        <col className="col-target" />
+                        <col className="col-version" />
+                        <col />
+                        <col />
+                        <col />
+                        <col className="col-trend" />
+                    </colgroup>
+                )}
                 <thead>
                     <tr>
                         <th>Target</th>
-                        {!compact && <th>authentik</th>}
+                        {!compact && <th>Version</th>}
                         {columns.map((m) => (
                             <th key={m.key} className="num">
-                                {m.label}
+                                {shortLabels[m.key] ?? m.label}
                             </th>
                         ))}
                         {placeholders > 0 && <th colSpan={placeholders}>Metrics</th>}
-                        {sparklines && <th>p95 trend</th>}
-                        {!compact && <th>Runner</th>}
+                        {sparklines && <th>Last 6 h</th>}
+
                         {showActions && <th />}
                     </tr>
                 </thead>
@@ -207,11 +243,18 @@ export function TargetTable({
                             className={row.ready === false ? "attention" : undefined}
                         >
                             <td>
-                                <span className="row" style={{ flexWrap: "nowrap" }}>
+                                <span className="row nowrap">
                                     <TargetKey index={row.index} />
-                                    <Link to={`/deployments/${row.deploymentName}`}>
+                                    <Link
+                                        className="name"
+                                        to={`/deployments/${row.deploymentName}`}
+                                    >
                                         {row.deploymentName}
                                     </Link>
+                                    {showDelta && row === baseRow && (
+                                        <span className="muted">Baseline</span>
+                                    )}
+                                    {row.ready === false && <Badge value="Not ready" />}
                                 </span>
                             </td>
                             {!compact && (
@@ -224,19 +267,31 @@ export function TargetTable({
                                 </td>
                             )}
                             {columns.map((m) => (
-                                <td key={m.key} className="mono num">
-                                    {formatMetricValue(row.values[m.key], m.unit)}
-                                    {showDelta && row !== baseRow && (
-                                        <div style={{ fontSize: 12 }}>
-                                            <Delta
-                                                value={relativeDelta(
-                                                    row.values[m.key],
-                                                    baseRow.values[m.key],
-                                                )}
-                                                better={m.better}
-                                            />
-                                        </div>
-                                    )}
+                                <td key={m.key} className="num">
+                                    <span className="num-cell">
+                                        {showDelta && (
+                                            <span>
+                                                {row !== baseRow &&
+                                                    (m.unit === "ratio" ? (
+                                                        <PointsDelta
+                                                            value={
+                                                                row.values[m.key] -
+                                                                baseRow.values[m.key]
+                                                            }
+                                                        />
+                                                    ) : (
+                                                        <Delta
+                                                            value={relativeDelta(
+                                                                row.values[m.key],
+                                                                baseRow.values[m.key],
+                                                            )}
+                                                            better={m.better}
+                                                        />
+                                                    ))}
+                                            </span>
+                                        )}
+                                        <span>{formatMetricValue(row.values[m.key], m.unit)}</span>
+                                    </span>
                                 </td>
                             ))}
                             {Array.from({ length: placeholders }, (_, i) => (
@@ -252,34 +307,20 @@ export function TargetTable({
                                     />
                                 </td>
                             )}
-                            {!compact && (
-                                <td>
-                                    {row.ready === undefined ? (
-                                        <span className="muted">-</span>
-                                    ) : (
-                                        <Badge value={row.ready ? "Ready" : "Not ready"} />
-                                    )}
-                                </td>
-                            )}
                             {showActions && (
                                 <td className="actions">
-                                    <span
-                                        className="row"
-                                        style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}
-                                    >
-                                        {showDelta &&
-                                            (row === baseRow ? (
-                                                <span className="muted">baseline</span>
-                                            ) : (
+                                    <span className="row nowrap end">
+                                        <Menu label={`Actions for ${row.deploymentName}`}>
+                                            {showDelta && row !== baseRow && (
                                                 <button
                                                     type="button"
-                                                    className="small"
                                                     onClick={() => onBaseline?.(row.target)}
                                                 >
                                                     Use as baseline
                                                 </button>
-                                            ))}
-                                        {actions?.(row)}
+                                            )}
+                                            {actions?.(row)}
+                                        </Menu>
                                     </span>
                                 </td>
                             )}
@@ -306,10 +347,11 @@ export function Delta({
         return <span className="muted">-</span>;
     }
     const tone = deltaTone(value, better);
-    const arrow = value > 0 ? "▲" : value < 0 ? "▼" : "";
+    const sign = value > 0 ? "+" : value < 0 ? "−" : "";
     return (
         <span className={tone === "flat" ? "muted" : `delta ${tone}`}>
-            {arrow} {Math.abs(value * 100).toFixed(1)}%
+            {sign}
+            {Math.abs(value * 100).toFixed(1)}%
         </span>
     );
 }
@@ -322,7 +364,7 @@ export function Sparkline({
     points,
     color,
     width = 120,
-    height = 28,
+    height = 24,
 }: {
     points: RangePoint[];
     color: string;
@@ -349,7 +391,7 @@ export function Sparkline({
             aria-hidden="true"
             className="sparkline"
         >
-            <polyline fill="none" stroke={color} strokeWidth={1.6} points={path} />
+            <polyline fill="none" stroke={color} strokeWidth={1.5} points={path} />
         </svg>
     );
 }

@@ -35,14 +35,14 @@ export function MatrixGrid({
             <table className="table">
                 <thead>
                     <tr>
-                        <th>Template</th>
+                        <th>Transaction p95</th>
                         {(m.spec.variants ?? []).map((v) => (
                             <th key={v.name}>
-                                {v.name}
-                                {v.name === baseline && <span className="muted"> (baseline)</span>}
-                                <div className="muted mono" title={v.tag}>
+                                {v.name}{" "}
+                                <span className="mono" title={v.tag}>
                                     {shortTag(v.tag)}
-                                </div>
+                                </span>
+                                {v.name === baseline && " · Baseline"}
                             </th>
                         ))}
                     </tr>
@@ -55,17 +55,22 @@ export function MatrixGrid({
                         return (
                             <tr key={row.template}>
                                 <td>
-                                    <Link to={`/testcases/${row.testCase}`}>{row.template}</Link>{" "}
-                                    <Badge value={row.phase} />
+                                    <Link className="name" to={`/testcases/${row.testCase}`}>
+                                        {row.template}
+                                    </Link>{" "}
+                                    {row.phase !== "Ready" && <Badge value={row.phase} />}
                                 </td>
                                 {(row.cells ?? []).map((cell) => {
                                     const value = valueOf(row.testCase, cell.deployment);
                                     return (
                                         <td key={cell.variant}>
                                             <div>
-                                                <strong>
+                                                <Link
+                                                    className="plain"
+                                                    to={`/deployments/${cell.deployment}`}
+                                                >
                                                     {formatMetricValue(value, metric?.unit ?? "")}
-                                                </strong>{" "}
+                                                </Link>{" "}
                                                 {metric && cell.variant !== baseline && (
                                                     <Delta
                                                         value={relativeDelta(value, baselineValue)}
@@ -73,13 +78,7 @@ export function MatrixGrid({
                                                     />
                                                 )}
                                             </div>
-                                            <Link
-                                                className="muted"
-                                                to={`/deployments/${cell.deployment}`}
-                                            >
-                                                {cell.deployment}
-                                            </Link>{" "}
-                                            <Badge value={cell.phase} />
+                                            {cell.phase !== "Ready" && <Badge value={cell.phase} />}
                                         </td>
                                     );
                                 })}

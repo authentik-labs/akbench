@@ -53,11 +53,7 @@ function Login() {
                     <div className="or">or use an API token</div>
                 </>
             )}
-            <form
-                onSubmit={submit}
-                className="row"
-                style={{ flexDirection: "column", alignItems: "stretch" }}
-            >
+            <form onSubmit={submit} className="stack">
                 <Field label="API token" help="cmd/apiserver's BENCH_API_TOKEN / token Secret">
                     <input
                         type="password"

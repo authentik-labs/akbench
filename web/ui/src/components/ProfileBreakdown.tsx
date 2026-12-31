@@ -154,24 +154,21 @@ export function ProfileBreakdownSection({
                                     {profiled.map((t) => (
                                         <tr key={t.target}>
                                             <td>
-                                                <span
-                                                    className="row"
-                                                    style={{ flexWrap: "nowrap" }}
-                                                >
+                                                <span className="row nowrap">
                                                     <TargetKey index={indexOf(t.target)} />
                                                     {t.target}
                                                 </span>
                                             </td>
                                             <td
-                                                className="mono num"
+                                                className="num"
                                                 title={`${Math.round(t.cpuSeconds)} CPU seconds profiled`}
                                             >
                                                 {formatMetricValue(t.cores, "cores")}
                                             </td>
                                             {profiled.length > 1 && (
-                                                <td className="mono num">
+                                                <td className="num">
                                                     {t === base ? (
-                                                        <span className="muted">baseline</span>
+                                                        <span className="muted">Baseline</span>
                                                     ) : (
                                                         <Delta
                                                             value={relativeDelta(
@@ -187,7 +184,7 @@ export function ProfileBreakdownSection({
                                                 <CPUSplit target={t} />
                                             </td>
                                             {CATEGORIES.map((c) => (
-                                                <td key={c.name} className="mono num">
+                                                <td key={c.name} className="num">
                                                     {percent(shareOf(t, c.name))}
                                                 </td>
                                             ))}
@@ -215,13 +212,7 @@ export function ProfileBreakdownSection({
                                                 <th>Function</th>
                                                 {profiled.map((t) => (
                                                     <th key={t.target} className="num">
-                                                        <span
-                                                            className="row"
-                                                            style={{
-                                                                justifyContent: "flex-end",
-                                                                flexWrap: "nowrap",
-                                                            }}
-                                                        >
+                                                        <span className="row nowrap end">
                                                             <TargetKey index={indexOf(t.target)} />
                                                             {t.target}
                                                         </span>
@@ -233,24 +224,17 @@ export function ProfileBreakdownSection({
                                             {functions.map((fn) => (
                                                 <tr key={functionKey(fn)}>
                                                     <td>
-                                                        <span
-                                                            className="row"
-                                                            style={{
-                                                                flexWrap: "nowrap",
-                                                                alignItems: "flex-start",
-                                                            }}
-                                                        >
+                                                        <span className="row nowrap top">
                                                             <span
                                                                 className="swatch"
                                                                 style={{
                                                                     background: categoryColor(
                                                                         fn.category,
                                                                     ),
-                                                                    marginTop: 4,
                                                                 }}
                                                                 title={fn.category}
                                                             />
-                                                            <span style={{ minWidth: 0 }}>
+                                                            <span className="shrink">
                                                                 <span className="mono">
                                                                     {fn.name}
                                                                 </span>
@@ -269,7 +253,7 @@ export function ProfileBreakdownSection({
                                                                 functionKey(f) === functionKey(fn),
                                                         );
                                                         return (
-                                                            <td key={t.target} className="mono num">
+                                                            <td key={t.target} className="num">
                                                                 {own ? (
                                                                     <>
                                                                         {percent(own.self)}{" "}

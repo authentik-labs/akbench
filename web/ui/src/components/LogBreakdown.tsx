@@ -137,24 +137,21 @@ export function LogBreakdownSection({
                                         return (
                                             <tr key={t.target}>
                                                 <td>
-                                                    <span
-                                                        className="row"
-                                                        style={{ flexWrap: "nowrap" }}
-                                                    >
+                                                    <span className="row nowrap">
                                                         <TargetKey index={indexOf(t.target)} />
                                                         {t.target}
                                                     </span>
                                                 </td>
                                                 <td
-                                                    className="mono num"
+                                                    className="num"
                                                     title={`${t.lines} lines in the last ${logWindow}`}
                                                 >
                                                     {formatMetricValue(t.linesPerSecond, "")}
                                                 </td>
                                                 {logged.length > 1 && (
-                                                    <td className="mono num">
+                                                    <td className="num">
                                                         {t === base ? (
-                                                            <span className="muted">baseline</span>
+                                                            <span className="muted">Baseline</span>
                                                         ) : (
                                                             <Delta
                                                                 value={relativeDelta(
@@ -166,17 +163,17 @@ export function LogBreakdownSection({
                                                         )}
                                                     </td>
                                                 )}
-                                                <td className="mono num">
+                                                <td className="num">
                                                     {componentLines(t, "server")}
                                                 </td>
-                                                <td className="mono num">
+                                                <td className="num">
                                                     {componentLines(t, "worker")}
                                                 </td>
-                                                <td className="mono num">
+                                                <td className="num">
                                                     {countLevels(t, WARNING_LEVELS)}
                                                 </td>
                                                 <td
-                                                    className="mono num"
+                                                    className="num"
                                                     style={
                                                         errors > 0
                                                             ? { color: "var(--err)" }
@@ -202,13 +199,7 @@ export function LogBreakdownSection({
                                                 <th>Event</th>
                                                 {logged.map((t) => (
                                                     <th key={t.target} className="num">
-                                                        <span
-                                                            className="row"
-                                                            style={{
-                                                                justifyContent: "flex-end",
-                                                                flexWrap: "nowrap",
-                                                            }}
-                                                        >
+                                                        <span className="row nowrap end">
                                                             <TargetKey index={indexOf(t.target)} />
                                                             {t.target}
                                                         </span>
@@ -220,13 +211,7 @@ export function LogBreakdownSection({
                                             {events.map((e) => (
                                                 <tr key={eventKey(e)}>
                                                     <td>
-                                                        <span
-                                                            className="row"
-                                                            style={{
-                                                                flexWrap: "nowrap",
-                                                                alignItems: "flex-start",
-                                                            }}
-                                                        >
+                                                        <span className="row nowrap top">
                                                             <span
                                                                 className="swatch"
                                                                 style={{
@@ -236,11 +221,10 @@ export function LogBreakdownSection({
                                                                         )
                                                                             ? "var(--err)"
                                                                             : "var(--warn)",
-                                                                    marginTop: 4,
                                                                 }}
                                                                 title={e.level}
                                                             />
-                                                            <span style={{ minWidth: 0 }}>
+                                                            <span className="shrink">
                                                                 <span className="mono">
                                                                     {e.event}
                                                                 </span>
@@ -259,7 +243,7 @@ export function LogBreakdownSection({
                                                             (o) => eventKey(o) === eventKey(e),
                                                         );
                                                         return (
-                                                            <td key={t.target} className="mono num">
+                                                            <td key={t.target} className="num">
                                                                 {own ? (
                                                                     own.count
                                                                 ) : (

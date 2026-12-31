@@ -1,8 +1,9 @@
 import { api } from "../api";
+import { Icon } from "../components/Icon";
 import { MetricsChart, ResourceCharts } from "../components/MetricsChart";
 import { QueryErrors } from "../components/QueryErrors";
 import { RestartsWarning } from "../components/Restarts";
-import { Alert, Empty, Field, Page, TimeRangeSelect } from "../components/ui";
+import { Alert, Empty, Loading, Page, Section, TimeRangeSelect } from "../components/ui";
 import {
     earliestBurnStart,
     formatMetricValue,
@@ -24,34 +25,47 @@ const DEFAULT_SUMMARY_WINDOW = "5m";
 const DEFAULT_RANGE = "15m";
 
 /**
- * resultKey/resultLabel identify and label one compare row - a (testid,
+ * resultKey/ResultLabel identify and label one compare row - a (testid,
  * target) pair, since a multi-deployment TestCase now produces more than one
- * row per testid. Label drops the target suffix unless the testid actually
+ * row per testid. The label only names the target if the testid
  * has more than one row in this response, same disambiguation the charts use.
  */
 function resultKey(r: CompareResponse["results"][number]): string {
     return `${r.testid}::${r.target}`;
 }
-function resultLabel(
-    r: CompareResponse["results"][number],
-    results: CompareResponse["results"],
-): string {
-    return results.filter((other) => other.testid === r.testid).length > 1
-        ? `${r.testid} / ${r.target}`
-        : r.testid;
+function ResultLabel({
+    result: r,
+    results,
+}: {
+    result: CompareResponse["results"][number];
+    results: CompareResponse["results"];
+}) {
+    return results.filter((other) => other.testid === r.testid).length > 1 ? (
+        <>
+            <div className="muted">{r.testid}</div>
+            {r.target}
+        </>
+    ) : (
+        r.testid
+    );
 }
 
-/** best picks the winning (testid, target) row per metric, honouring its direction. */
-function best(response: CompareResponse, key: string, better: string): string | undefined {
-    const scored = response.results
-        .filter((r) => r.values[key] !== undefined)
-        .map((r) => ({ rowKey: resultKey(r), value: r.values[key] }));
-    if (scored.length < 2) {
+/**
+ * best is how a metric's best value reads, honouring its direction, so rows
+ * that read the same share the win. None when every row reads the same.
+ */
+function best(
+    results: CompareResponse["results"],
+    metric: { key: string; unit: string; better: string },
+): string | undefined {
+    const values = results.map((r) => r.values[metric.key]).filter((v) => v !== undefined);
+    if (new Set(values.map((v) => formatMetricValue(v, metric.unit))).size < 2) {
         return undefined;
     }
-    return scored.reduce((a, b) =>
-        (better === "lower" ? b.value < a.value : b.value > a.value) ? b : a,
-    ).rowKey;
+    return formatMetricValue(
+        metric.better === "lower" ? Math.min(...values) : Math.max(...values),
+        metric.unit,
+    );
 }
 
 export function ComparePage() {
@@ -149,136 +163,156 @@ export function ComparePage() {
     }
 
     return (
-        <Page
-            title="Compare"
-            subtitle={`Pick tests to put side by side. The table summarizes the last ${summaryWindow} of each; the charts plot them over time.`}
-        >
+        <Page title="Compare" subtitle="Pick tests to put side by side.">
             <Alert>{comparison.error ?? testCases.error}</Alert>
+            <div className="picker" role="group" aria-label="Tests">
+                {(testCases.data ?? []).map((tc) => (
+                    <label key={tc.metadata.name}>
+                        <input
+                            type="checkbox"
+                            checked={selected.includes(tc.metadata.name)}
+                            onChange={() => toggle(tc.metadata.name)}
+                        />
+                        <span className="truncate">{tc.metadata.name}</span>
+                        <span className="muted">{tc.spec.profile}</span>
+                    </label>
+                ))}
+                {testCases.data?.length === 0 && <span className="muted">No test cases yet.</span>}
+            </div>
             {anchor && (
                 <Alert kind="info">
-                    All selected tests are Quick - showing data as of their latest completed run (
+                    All selected tests are Quick, so this shows their latest completed run (
                     {new Date(anchor.endSeconds * 1000).toLocaleString()}) instead of now.
                 </Alert>
             )}
-
-            <div className="panel" style={{ marginBottom: 14 }}>
-                <h3>Tests</h3>
-                <div className="row">
-                    {(testCases.data ?? []).map((tc) => (
-                        <label className="check" key={tc.metadata.name} style={{ marginRight: 12 }}>
-                            <input
-                                type="checkbox"
-                                checked={selected.includes(tc.metadata.name)}
-                                onChange={() => toggle(tc.metadata.name)}
-                            />
-                            {tc.metadata.name} <span className="muted">({tc.spec.profile})</span>
-                        </label>
-                    ))}
-                    {testCases.data?.length === 0 && (
-                        <span className="muted">No test cases yet.</span>
-                    )}
-                </div>
-                <div className="fields" style={{ marginTop: 12 }}>
-                    <Field label="Summary window">
-                        <select
-                            value={summaryWindow}
-                            onChange={(e) =>
-                                updateParams({
-                                    window:
-                                        e.target.value === DEFAULT_SUMMARY_WINDOW
-                                            ? undefined
-                                            : e.target.value,
-                                })
-                            }
-                        >
-                            {SUMMARY_WINDOWS.map((w) => (
-                                <option key={w}>{w}</option>
-                            ))}
-                        </select>
-                    </Field>
-                    <Field label="Chart range">
-                        <TimeRangeSelect
-                            value={range}
-                            sinceStartLabel={
-                                testStart !== undefined ? "Since test start" : undefined
-                            }
-                            onChange={(v) =>
-                                updateParams({ range: v === DEFAULT_RANGE ? undefined : v })
-                            }
-                        />
-                    </Field>
-                </div>
-            </div>
 
             {selected.length === 0 ? (
                 <Empty>Select at least one test.</Empty>
             ) : (
                 <>
-                    <h2>Summary</h2>
-                    <QueryErrors errors={comparison.data?.errors} />
-                    <RestartsWarning
-                        testids={selected}
-                        period={summaryWindow}
-                        endSeconds={anchor?.endSeconds}
-                    />
-                    <table className="table">
-                        <thead>
-                            <tr>
-                                <th>Metric</th>
-                                {results.map((r) => (
-                                    <th key={resultKey(r)}>{resultLabel(r, results)}</th>
+                    <Section
+                        id="summary"
+                        title="Summary"
+                        loading={comparison.loading && comparison.data !== undefined}
+                        actions={
+                            <select
+                                aria-label="Summary window"
+                                value={summaryWindow}
+                                onChange={(e) =>
+                                    updateParams({
+                                        window:
+                                            e.target.value === DEFAULT_SUMMARY_WINDOW
+                                                ? undefined
+                                                : e.target.value,
+                                    })
+                                }
+                            >
+                                {SUMMARY_WINDOWS.map((w) => (
+                                    <option key={w} value={w}>
+                                        Average of last {w}
+                                    </option>
                                 ))}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {metrics.map((m) => {
-                                const winner = comparison.data
-                                    ? best(comparison.data, m.key, m.better)
-                                    : undefined;
-                                return (
-                                    <tr key={m.key}>
-                                        <td>
-                                            {m.label}{" "}
-                                            <span className="muted">({m.better} is better)</span>
-                                        </td>
-                                        {results.map((r) => (
-                                            <td key={resultKey(r)} className="mono">
-                                                {formatMetricValue(r.values[m.key], m.unit)}
-                                                {winner === resultKey(r) ? " ✓" : ""}
-                                            </td>
-                                        ))}
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
+                            </select>
+                        }
+                    >
+                        <QueryErrors errors={comparison.data?.errors} />
+                        <RestartsWarning
+                            testids={selected}
+                            period={summaryWindow}
+                            endSeconds={anchor?.endSeconds}
+                        />
+                        {!comparison.data ? (
+                            !comparison.error && <Loading />
+                        ) : (
+                            <div className="table-scroll">
+                                <table className="table">
+                                    <thead>
+                                        <tr>
+                                            <th>Metric</th>
+                                            {results.map((r) => (
+                                                <th key={resultKey(r)} className="num">
+                                                    <ResultLabel result={r} results={results} />
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {metrics.map((m) => {
+                                            const winner = best(results, m);
+                                            return (
+                                                <tr key={m.key}>
+                                                    <td className="nowrap">
+                                                        {m.label}{" "}
+                                                        <span className="metric-hint muted">
+                                                            {m.better} is better
+                                                        </span>
+                                                    </td>
+                                                    {results.map((r) => {
+                                                        const text = formatMetricValue(
+                                                            r.values[m.key],
+                                                            m.unit,
+                                                        );
+                                                        return (
+                                                            <td key={resultKey(r)} className="num">
+                                                                {text === winner ? (
+                                                                    <strong className="best">
+                                                                        <Icon name="checkmark" />
+                                                                        <span className="visually-hidden">
+                                                                            Best:{" "}
+                                                                        </span>
+                                                                        {text}
+                                                                    </strong>
+                                                                ) : (
+                                                                    text
+                                                                )}
+                                                            </td>
+                                                        );
+                                                    })}
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </Section>
 
-                    <h2>Over time</h2>
-                    <div className="grid2">
-                        {/* Derived metrics have no time series to chart. */}
-                        {metrics
-                            .filter((m) => !m.derived)
-                            .map((m) => (
-                                <MetricsChart
-                                    key={m.key}
-                                    metric={m.key}
-                                    testids={selected}
-                                    rangeSeconds={rangeSeconds}
-                                    endSeconds={anchor?.endSeconds}
-                                />
-                            ))}
-                    </div>
-
-                    <h2>Resource usage</h2>
-                    <p className="muted">
-                        CPU and memory of each test's authentik server and worker pods, summed per
-                        target - one line per test, same as the charts above.
-                    </p>
-                    <ResourceCharts
-                        testids={selected}
-                        rangeSeconds={rangeSeconds}
-                        endSeconds={anchor?.endSeconds}
-                    />
+                    <Section
+                        id="timeline"
+                        title="Over time"
+                        actions={
+                            <TimeRangeSelect
+                                value={range}
+                                sinceStartLabel={
+                                    testStart !== undefined ? "Since test start" : undefined
+                                }
+                                onChange={(v) =>
+                                    updateParams({ range: v === DEFAULT_RANGE ? undefined : v })
+                                }
+                            />
+                        }
+                    >
+                        <div className="grid2">
+                            {/* Derived metrics have no time series to chart. */}
+                            {metrics
+                                .filter((m) => !m.derived)
+                                .map((m) => (
+                                    <MetricsChart
+                                        key={m.key}
+                                        metric={m.key}
+                                        testids={selected}
+                                        rangeSeconds={rangeSeconds}
+                                        endSeconds={anchor?.endSeconds}
+                                    />
+                                ))}
+                        </div>
+                        <h3>CPU and memory, summed over each target's pods</h3>
+                        <ResourceCharts
+                            testids={selected}
+                            rangeSeconds={rangeSeconds}
+                            endSeconds={anchor?.endSeconds}
+                        />
+                    </Section>
                 </>
             )}
         </Page>

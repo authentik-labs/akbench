@@ -5,6 +5,7 @@
 import { api, ResourcePath } from "../api";
 import { ObjectEvent } from "../types";
 import { useResource } from "../useResource";
+import { Alert } from "./ui";
 
 export function formatLogTime(value: string | undefined): string {
     if (!value) {
@@ -37,11 +38,10 @@ export function ActivityLog({
     return (
         <div className="activity">
             <h3>Activity</h3>
-            {events.error && <div className="alert error">{events.error}</div>}
+            <Alert>{events.error}</Alert>
             {events.data && items.length === 0 ? (
                 <div className="muted">
-                    No events in the last hour. Kubernetes keeps events for about an hour by
-                    default.
+                    No events in the last hour, which is as long as Kubernetes keeps them.
                 </div>
             ) : (
                 <ol className="log">

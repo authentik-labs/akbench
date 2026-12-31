@@ -1,13 +1,16 @@
 import { api } from "../api";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
+import { Badge } from "../components/Status";
 import { toast } from "../components/Toast";
 import {
+    ago,
     Alert,
     confirmAndRun,
-    Empty,
     errorMessage,
     Field,
-    formatTimestamp,
     Page,
+    Section,
     Table,
 } from "../components/ui";
 import { k8sNameInput } from "../github";
@@ -58,25 +61,11 @@ function UpdateSection({ managed }: { managed?: boolean }) {
     // it behind the target while the web UI is already updated.
     const operatorBehind = info.operator && info.target && info.operator !== info.target;
     return (
-        <>
-            <div className="page-head">
-                <div>
-                    <h2>akbench</h2>
-                    <div className="sub">
-                        <Alert>{update.error}</Alert>
-                        {info.latestError && (
-                            <Alert>Checking for updates failed: {info.latestError}</Alert>
-                        )}
-                        {operatorBehind && !rollingOut && (
-                            <Alert>
-                                The operator is still on {info.operator}. Its Flux HelmRelease
-                                (flux-system/authentik-bench-operator) has likely failed to upgrade;
-                                check its status.
-                            </Alert>
-                        )}
-                    </div>
-                </div>
-                {available && (
+        <Section
+            id="akbench"
+            title="akbench"
+            actions={
+                available && (
                     <button
                         className="primary"
                         onClick={() =>
@@ -90,8 +79,18 @@ function UpdateSection({ managed }: { managed?: boolean }) {
                     >
                         Update to {info.latest}
                     </button>
-                )}
-            </div>
+                )
+            }
+        >
+            <Alert>{update.error}</Alert>
+            {info.latestError && <Alert>Checking for updates failed: {info.latestError}</Alert>}
+            {operatorBehind && !rollingOut && (
+                <Alert>
+                    The operator is still on {info.operator}. Its Flux HelmRelease
+                    (flux-system/authentik-bench-operator) has likely failed to upgrade; check its
+                    status.
+                </Alert>
+            )}
             <Table
                 rows={[
                     { component: "Web UI / API server", version: info.current },
@@ -126,7 +125,7 @@ function UpdateSection({ managed }: { managed?: boolean }) {
                     { label: "", render: (r) => r.note },
                 ]}
             />
-        </>
+        </Section>
     );
 }
 
@@ -151,148 +150,148 @@ export function InfrastructurePage() {
 
     return (
         <Page
-            title="Infrastructure"
-            subtitle="Where workload clusters are provisioned, and how to reach it."
+            title="Providers"
+            subtitle="What workload clusters are provisioned on, and how to reach it."
         >
-            <UpdateSection managed={infra.data?.managed} />
             <Alert>{infra.error}</Alert>
-            <h2>Providers</h2>
-            {infra.data && !infra.data.managed && (
-                <Alert kind="info">
-                    Cluster API infrastructure providers are installed on the management cluster
-                    with <code>clusterctl init --infrastructure &lt;name&gt;</code>; this page only
-                    reports them.
-                </Alert>
-            )}
-            {infra.data?.syncError && (
-                <Alert>Installing providers failed: {infra.data.syncError}</Alert>
-            )}
-            <Table
-                rows={infra.data?.providers}
-                rowKey={(p) => p.id}
-                empty="No infrastructure providers known."
-                columns={[
-                    { label: "Provider", render: (p) => p.displayName },
-                    { label: "Status", render: providerBadge },
-                    {
-                        label: "Workload clusters",
-                        render: (p) =>
-                            p.clusterProvider ? (
-                                "Supported"
-                            ) : (
-                                <span className="muted">Not supported by akbench yet</span>
-                            ),
-                    },
-                    {
-                        label: "",
-                        className: "actions",
-                        render: (p) =>
-                            infra.data?.managed &&
-                            !p.installedVersion &&
-                            !p.enabled &&
-                            p.availableVersion ? (
-                                <button
-                                    className="small primary"
-                                    disabled={enabling === p.id}
-                                    onClick={() => void enable(p)}
-                                >
-                                    {enabling === p.id ? "Enabling…" : "Enable"}
-                                </button>
-                            ) : null,
-                    },
-                ]}
-            />
-            {infra.data?.syncedAt && (
-                <p className="muted">Last synced {formatTimestamp(infra.data.syncedAt)}.</p>
-            )}
-
-            <div className="page-head">
-                <div>
-                    <h2>Incus connections</h2>
-                    <div className="sub">
-                        The Incus daemons workload clusters are provisioned on - one per
-                        server/project. A cluster picks one when it's registered.
-                    </div>
-                </div>
-                <Link className="button primary" to="/infrastructure/incus/new">
-                    New connection
-                </Link>
-            </div>
-            {incusProvider && !incusProvider.installedVersion && (
-                <Alert kind="info">
-                    The Incus provider isn't installed yet
-                    {infra.data?.managed && !incusProvider.enabled ? " - enable it above" : ""}.
-                    Connections can be set up in the meantime.
-                </Alert>
-            )}
-            <Alert>{incus.error}</Alert>
-            <Table
-                rows={incus.data}
-                rowKey={(c) => c.name}
-                empty="No Incus connections yet."
-                columns={[
-                    {
-                        label: "Name",
-                        render: (c) => <Link to={`/infrastructure/incus/${c.name}`}>{c.name}</Link>,
-                    },
-                    { label: "Server", render: (c) => <code>{c.server}</code> },
-                    { label: "Project", render: (c) => c.project || "default" },
-                    {
-                        label: "Used by",
-                        render: (c) =>
-                            c.usedBy.length === 0 ? (
-                                <span className="muted">-</span>
-                            ) : (
-                                c.usedBy.map((name) => (
-                                    <Link
-                                        key={name}
-                                        className="button small"
-                                        to={`/clusters/${name}`}
-                                        style={{ marginRight: 4 }}
+            <Section
+                id="providers"
+                title="Infrastructure providers"
+                description={infra.data?.syncedAt && <>Last synced {ago(infra.data.syncedAt)}</>}
+            >
+                {infra.data && !infra.data.managed && (
+                    <Alert kind="info">
+                        Cluster API infrastructure providers are installed on the management cluster
+                        with <code>clusterctl init --infrastructure &lt;name&gt;</code>; this page
+                        only reports them.
+                    </Alert>
+                )}
+                {infra.data?.syncError && (
+                    <Alert>Installing providers failed: {infra.data.syncError}</Alert>
+                )}
+                <Table
+                    rows={infra.data?.providers}
+                    rowKey={(p) => p.id}
+                    empty="No infrastructure providers known."
+                    columns={[
+                        { label: "Provider", render: (p) => p.displayName },
+                        { label: "Status", render: providerBadge },
+                        {
+                            label: "Workload clusters",
+                            render: (p) =>
+                                p.clusterProvider ? (
+                                    "Supported"
+                                ) : (
+                                    <span className="muted">Not supported by akbench yet</span>
+                                ),
+                        },
+                        {
+                            label: "",
+                            className: "actions",
+                            render: (p) =>
+                                infra.data?.managed &&
+                                !p.installedVersion &&
+                                !p.enabled &&
+                                p.availableVersion ? (
+                                    <button
+                                        className="small primary"
+                                        disabled={enabling === p.id}
+                                        onClick={() => void enable(p)}
                                     >
-                                        {name}
-                                    </Link>
-                                ))
-                            ),
-                    },
-                    {
-                        label: "",
-                        className: "actions",
-                        render: (c) => (
-                            <span className="row" style={{ justifyContent: "flex-end" }}>
-                                <Link
-                                    className="button small"
-                                    to={`/infrastructure/incus/${c.name}/edit`}
-                                >
-                                    Edit
+                                        {enabling === p.id ? "Enabling…" : "Enable"}
+                                    </button>
+                                ) : null,
+                        },
+                    ]}
+                />
+            </Section>
+
+            <Section
+                id="incus"
+                title="Incus connections"
+                description="The Incus daemons clusters are provisioned on, one per server and project."
+                actions={
+                    <Link className="button" to="/infrastructure/incus/new">
+                        <Icon name="add" />
+                        New connection
+                    </Link>
+                }
+            >
+                {incusProvider && !incusProvider.installedVersion && (
+                    <Alert kind="info">
+                        The Incus provider isn't installed yet
+                        {infra.data?.managed && !incusProvider.enabled ? "; enable it above" : ""}.
+                        Connections can be set up in the meantime.
+                    </Alert>
+                )}
+                <Alert>{incus.error}</Alert>
+                <Table
+                    rows={incus.data}
+                    rowKey={(c) => c.name}
+                    empty="No Incus connections yet."
+                    columns={[
+                        {
+                            label: "Name",
+                            render: (c) => (
+                                <Link className="name" to={`/infrastructure/incus/${c.name}`}>
+                                    {c.name}
                                 </Link>
-                                <button
-                                    className="small danger"
-                                    disabled={c.usedBy.length > 0}
-                                    title={
-                                        c.usedBy.length > 0 ? "Still used by a cluster" : undefined
-                                    }
-                                    onClick={() =>
-                                        void confirmAndRun(
-                                            {
-                                                title: "Delete Incus connection",
-                                                message: `Delete the Incus connection "${c.name}"?`,
-                                                confirmLabel: "Delete",
-                                                danger: true,
-                                            },
-                                            () => api.deleteIncusCredential(c.name),
-                                            incus.reload,
-                                            `Deleted ${c.name}`,
-                                        )
-                                    }
-                                >
-                                    Delete
-                                </button>
-                            </span>
-                        ),
-                    },
-                ]}
-            />
+                            ),
+                        },
+                        { label: "Server", render: (c) => <code>{c.server}</code> },
+                        { label: "Project", render: (c) => c.project || "default" },
+                        {
+                            label: "Used by",
+                            render: (c) =>
+                                c.usedBy.length === 0 ? (
+                                    <span className="muted">-</span>
+                                ) : (
+                                    c.usedBy.map((name, i) => (
+                                        <span key={name}>
+                                            {i > 0 && ", "}
+                                            <Link to={`/clusters/${name}`}>{name}</Link>
+                                        </span>
+                                    ))
+                                ),
+                        },
+                        {
+                            label: "",
+                            className: "actions",
+                            render: (c) => (
+                                <Menu label={`Actions for ${c.name}`}>
+                                    <Link to={`/infrastructure/incus/${c.name}/edit`}>Edit</Link>
+                                    <hr />
+                                    <button
+                                        className="danger"
+                                        disabled={c.usedBy.length > 0}
+                                        title={
+                                            c.usedBy.length > 0
+                                                ? "Still used by a cluster"
+                                                : undefined
+                                        }
+                                        onClick={() =>
+                                            void confirmAndRun(
+                                                {
+                                                    title: "Delete Incus connection",
+                                                    message: `Delete the Incus connection "${c.name}"?`,
+                                                    confirmLabel: "Delete",
+                                                    danger: true,
+                                                },
+                                                () => api.deleteIncusCredential(c.name),
+                                                incus.reload,
+                                                `Deleted ${c.name}`,
+                                            )
+                                        }
+                                    >
+                                        Delete
+                                    </button>
+                                </Menu>
+                            ),
+                        },
+                    ]}
+                />
+            </Section>
+            <UpdateSection managed={infra.data?.managed} />
         </Page>
     );
 }
@@ -409,7 +408,7 @@ function IncusCredentialForm({ existing }: { existing?: IncusCredential }) {
                         What akbench authenticates to Incus with. The server has to trust it - the
                         next page walks through that.
                     </p>
-                    <div className="row" style={{ marginBottom: 8 }}>
+                    <div className="stack">
                         {existing?.hasClientKey && (
                             <label className="check">
                                 <input
@@ -582,7 +581,23 @@ export function IncusCredentialViewPage() {
     return (
         <Page
             title={name}
-            subtitle={c && <code>{c.server}</code>}
+            status={
+                probe ? (
+                    <Badge
+                        value={probe.trusted ? "Ready" : probe.reachable ? "Not ready" : "Failed"}
+                        label={
+                            probe.trusted
+                                ? "Connected"
+                                : probe.reachable
+                                  ? "Not trusted"
+                                  : "Unreachable"
+                        }
+                    />
+                ) : (
+                    <Badge value="Pending" label="Testing…" />
+                )
+            }
+            subtitle="Incus connection"
             actions={
                 <>
                     <button onClick={() => void test()} disabled={probing}>
@@ -596,136 +611,120 @@ export function IncusCredentialViewPage() {
         >
             <Alert>{credential.error}</Alert>
 
-            <h2>Connection</h2>
-            {!probe ? (
-                <p className="muted">Testing…</p>
-            ) : (
-                <div className="panel">
-                    <div className="row" style={{ marginBottom: probe.message ? 8 : 0 }}>
-                        <span className={`badge ${probe.reachable ? "ok" : "err"}`}>
-                            {probe.reachable ? "Reachable" : "Unreachable"}
-                        </span>
-                        {probe.reachable && (
-                            <span className={`badge ${probe.trusted ? "ok" : "warn"}`}>
-                                {probe.trusted ? "Trusted" : "Not trusted"}
-                            </span>
-                        )}
-                        {probe.serverVersion && (
-                            <span className="muted">Incus {probe.serverVersion}</span>
-                        )}
-                    </div>
-                    {probe.message && <div className="muted">{probe.message}</div>}
-                    {!probe.reachable && probe.serverCert && (
-                        <div style={{ marginTop: 12 }}>
-                            <p>
-                                The server presented a certificate with SHA-256 fingerprint{" "}
-                                <code>{probe.serverCertFingerprint}</code>. Compare it with the
-                                fingerprint <code>incus info</code> prints on the server before
-                                pinning it.
-                            </p>
+            {probe && (!probe.reachable || probe.message) && (
+                <Alert kind={probe.reachable ? "info" : "error"}>
+                    {probe.message || "The server can't be reached."}
+                </Alert>
+            )}
+            {probe && !probe.reachable && probe.serverCert && (
+                <Section id="certificate" title="Pin the server's certificate">
+                    <div className="panel stack">
+                        <p>
+                            The server presented a certificate with SHA-256 fingerprint{" "}
+                            <code>{probe.serverCertFingerprint}</code>. Compare it with the
+                            fingerprint <code>incus info</code> prints on the server before pinning
+                            it.
+                        </p>
+                        <div>
                             <button className="primary" disabled={busy} onClick={() => void pin()}>
                                 Pin this certificate
                             </button>
                         </div>
-                    )}
-                </div>
+                    </div>
+                </Section>
             )}
 
             {probe?.reachable && !probe.trusted && c?.clientCert && (
-                <>
-                    <h2>Trust this connection on the server</h2>
-                    <div className="panel" style={{ marginBottom: 12 }}>
-                        <p>
-                            <strong>With a trust token</strong> - run this on the Incus server and
-                            paste the token it prints:
-                        </p>
-                        <pre className="yaml">incus config trust add akbench-{name}</pre>
-                        <form className="row" onSubmit={trust}>
-                            <input
-                                required
-                                style={{ flex: 1, minWidth: 240 }}
-                                value={token}
-                                placeholder="Trust token"
-                                onChange={(e) => setToken(e.target.value)}
-                            />
-                            <button type="submit" className="primary" disabled={busy}>
-                                Trust
-                            </button>
-                        </form>
-                    </div>
-                    <div className="panel">
-                        <p>
-                            <strong>Or with the certificate</strong> - copy it onto the server and
-                            add it:
-                        </p>
-                        <pre className="yaml">
-                            incus config trust add-certificate {certFile} --name akbench-{name}
-                        </pre>
-                        <div className="row">
-                            <button onClick={() => download(certFile, c.clientCert!)}>
-                                Download {certFile}
-                            </button>
-                            <button
-                                onClick={() =>
-                                    void navigator.clipboard
-                                        .writeText(c.clientCert!)
-                                        .then(() => toast.success("Copied"))
-                                }
-                            >
-                                Copy certificate
-                            </button>
+                <Section
+                    id="trust"
+                    title="Trust this connection on the server"
+                    description="Either way works; you only need one."
+                >
+                    <div className="grid2">
+                        <div className="panel stack">
+                            <h3>With a trust token</h3>
+                            <p>Run this on the Incus server and paste the token it prints.</p>
+                            <pre className="yaml">incus config trust add akbench-{name}</pre>
+                            <form className="row nowrap" onSubmit={trust}>
+                                <input
+                                    required
+                                    className="grow"
+                                    value={token}
+                                    placeholder="Trust token"
+                                    aria-label="Trust token"
+                                    onChange={(e) => setToken(e.target.value)}
+                                />
+                                <button type="submit" className="primary" disabled={busy}>
+                                    Trust
+                                </button>
+                            </form>
+                        </div>
+                        <div className="panel stack">
+                            <h3>With the certificate</h3>
+                            <p>Copy it onto the server and add it.</p>
+                            <pre className="yaml">
+                                incus config trust add-certificate {certFile} --name akbench-{name}
+                            </pre>
+                            <div className="row">
+                                <button onClick={() => download(certFile, c.clientCert!)}>
+                                    Download certificate
+                                </button>
+                                <button
+                                    onClick={() =>
+                                        void navigator.clipboard
+                                            .writeText(c.clientCert!)
+                                            .then(() => toast.success("Copied"))
+                                    }
+                                >
+                                    Copy
+                                </button>
+                            </div>
                         </div>
                     </div>
-                </>
+                </Section>
             )}
 
             {c && (
-                <>
-                    <h2>Details</h2>
-                    <table className="table">
-                        <tbody>
-                            <tr>
-                                <th>Project</th>
-                                <td>{c.project || "default"}</td>
-                            </tr>
-                            <tr>
-                                <th>Server certificate</th>
-                                <td>
-                                    {c.insecureSkipVerify
-                                        ? "Not verified"
-                                        : c.serverCert
-                                          ? "Pinned"
-                                          : "Verified against system CAs"}
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>Client certificate</th>
-                                <td>
-                                    <code>{c.clientCertFingerprint || "-"}</code>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    <h2>Used by</h2>
-                    {c.usedBy.length === 0 ? (
-                        <Empty>
-                            No clusters use this connection yet.{" "}
-                            <Link to="/clusters/new">Register one</Link>.
-                        </Empty>
-                    ) : (
-                        <div className="row">
-                            {c.usedBy.map((cluster) => (
-                                <Link
-                                    key={cluster}
-                                    className="button small"
-                                    to={`/clusters/${cluster}`}
-                                >
-                                    {cluster}
-                                </Link>
-                            ))}
-                        </div>
-                    )}
-                </>
+                <Section id="details" title="Details">
+                    <dl className="summary">
+                        <dt>Server</dt>
+                        <dd>
+                            <code>{c.server}</code>
+                            {probe?.serverVersion && (
+                                <span className="muted"> Incus {probe.serverVersion}</span>
+                            )}
+                        </dd>
+                        <dt>Project</dt>
+                        <dd>{c.project || "default"}</dd>
+                        <dt>Server certificate</dt>
+                        <dd>
+                            {c.insecureSkipVerify
+                                ? "Not verified"
+                                : c.serverCert
+                                  ? "Pinned"
+                                  : "Verified against system CAs"}
+                        </dd>
+                        <dt>Client certificate</dt>
+                        <dd>
+                            <code>{c.clientCertFingerprint || "-"}</code>
+                        </dd>
+                        <dt>Used by</dt>
+                        <dd>
+                            {c.usedBy.length === 0 ? (
+                                <>
+                                    No clusters yet. <Link to="/clusters/new">Register one</Link>
+                                </>
+                            ) : (
+                                c.usedBy.map((cluster, i) => (
+                                    <span key={cluster}>
+                                        {i > 0 && ", "}
+                                        <Link to={`/clusters/${cluster}`}>{cluster}</Link>
+                                    </span>
+                                ))
+                            )}
+                        </dd>
+                    </dl>
+                </Section>
             )}
         </Page>
     );

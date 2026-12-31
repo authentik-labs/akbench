@@ -97,24 +97,21 @@ export function TraceBreakdownSection({
                                     {sampled.map((t) => (
                                         <tr key={t.target}>
                                             <td>
-                                                <span
-                                                    className="row"
-                                                    style={{ flexWrap: "nowrap" }}
-                                                >
+                                                <span className="row nowrap">
                                                     <TargetKey index={indexOf(t.target)} />
                                                     {t.target}
                                                 </span>
                                             </td>
-                                            <td className="mono num">
+                                            <td className="num">
                                                 {t.requests}{" "}
                                                 <span className="muted">/ {t.traces} traces</span>
                                             </td>
-                                            <td className="mono num">{seconds(t.requestP50)}</td>
-                                            <td className="mono num">{seconds(t.requestP95)}</td>
+                                            <td className="num">{seconds(t.requestP50)}</td>
+                                            <td className="num">{seconds(t.requestP95)}</td>
                                             {sampled.length > 1 && (
-                                                <td className="mono num">
+                                                <td className="num">
                                                     {t === base ? (
-                                                        <span className="muted">baseline</span>
+                                                        <span className="muted">Baseline</span>
                                                     ) : (
                                                         <Delta
                                                             value={relativeDelta(
@@ -126,12 +123,10 @@ export function TraceBreakdownSection({
                                                     )}
                                                 </td>
                                             )}
-                                            <td className="mono num">
+                                            <td className="num">
                                                 {t.queriesPerRequest.toFixed(1)}
                                             </td>
-                                            <td className="mono num">
-                                                {seconds(t.dbTimePerRequest)}
-                                            </td>
+                                            <td className="num">{seconds(t.dbTimePerRequest)}</td>
                                             <td>
                                                 <ShareBar share={t.dbShare} />
                                             </td>
@@ -151,13 +146,7 @@ export function TraceBreakdownSection({
                                                 <th>Stage</th>
                                                 {sampled.map((t) => (
                                                     <th key={t.target} className="num">
-                                                        <span
-                                                            className="row"
-                                                            style={{
-                                                                justifyContent: "flex-end",
-                                                                flexWrap: "nowrap",
-                                                            }}
-                                                        >
+                                                        <span className="row nowrap end">
                                                             <TargetKey index={indexOf(t.target)} />
                                                             {t.target}
                                                         </span>
@@ -174,7 +163,7 @@ export function TraceBreakdownSection({
                                                             (s) => s.name === name,
                                                         );
                                                         return (
-                                                            <td key={t.target} className="mono num">
+                                                            <td key={t.target} className="num">
                                                                 {stage ? (
                                                                     <>
                                                                         {seconds(stage.p50)}{" "}
@@ -208,7 +197,7 @@ export function TraceBreakdownSection({
 
 function ShareBar({ share }: { share: number }) {
     return (
-        <span className="row" style={{ flexWrap: "nowrap" }}>
+        <span className="row nowrap">
             <span className="share-bar" aria-hidden="true">
                 <span style={{ width: `${Math.min(100, share * 100)}%` }} />
             </span>
@@ -224,7 +213,7 @@ function TopQueries({ target, index }: { target: TraceTarget; index: number }) {
     return (
         <details>
             <summary>
-                <span className="row" style={{ display: "inline-flex", flexWrap: "nowrap" }}>
+                <span className="row nowrap">
                     Costliest queries on <TargetKey index={index} /> {target.target}
                 </span>
             </summary>
@@ -244,9 +233,9 @@ function TopQueries({ target, index }: { target: TraceTarget; index: number }) {
                                 <td className="mono statement" title={q.statement}>
                                     {q.statement}
                                 </td>
-                                <td className="mono num">{q.perRequest.toFixed(1)}</td>
-                                <td className="mono num">{seconds(q.mean)}</td>
-                                <td className="mono num">{seconds(q.total)}</td>
+                                <td className="num">{q.perRequest.toFixed(1)}</td>
+                                <td className="num">{seconds(q.mean)}</td>
+                                <td className="num">{seconds(q.total)}</td>
                             </tr>
                         ))}
                     </tbody>

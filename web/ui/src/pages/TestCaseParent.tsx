@@ -3,6 +3,7 @@ import { ActivityLog } from "../components/ActivityLog";
 import { CodeEditor } from "../components/CodeEditor";
 import { MarketingReport } from "../components/MarketingReport";
 import { baselineOf, MatrixGrid } from "../components/Matrix";
+import { Menu } from "../components/Menu";
 import { MetricsGrid, ResourceCharts } from "../components/MetricsChart";
 import { ObjectYaml } from "../components/ObjectYaml";
 import { PullRequestLink } from "../components/PullRequestLink";
@@ -347,38 +348,58 @@ export function TestCaseParentView({
                     </>
                 )
             }
+            status={
+                m && (
+                    <StatusBadge
+                        kind="testcase"
+                        name={name}
+                        namespace={m.metadata.namespace}
+                        phase={m.status?.phase}
+                        conditions={m.status?.conditions}
+                    />
+                )
+            }
             actions={
                 m && (
                     <>
-                        <StatusBadge
-                            kind="testcase"
-                            name={name}
-                            namespace={m.metadata.namespace}
-                            phase={m.status?.phase}
-                            conditions={m.status?.conditions}
-                        />
-                        <button
-                            onClick={() => void setArchived(m, !m.spec.archived, testCase.reload)}
-                        >
-                            {m.spec.archived ? "Unarchive" : "Archive"}
-                        </button>
+                        <button onClick={() => setReportOpen(true)}>Report</button>
                         <Link className="button" to={`/testcases/${name}/edit`}>
                             Edit
                         </Link>
-                        <button onClick={() => setReportOpen(true)}>Report</button>
-                        <button
-                            className="danger"
-                            onClick={() => void deleteParent(name, () => navigate("/testcases"))}
-                        >
-                            Delete
-                        </button>
+                        <Menu label={`More actions for ${name}`}>
+                            <button
+                                onClick={() =>
+                                    void setArchived(m, !m.spec.archived, testCase.reload)
+                                }
+                            >
+                                {m.spec.archived ? "Unarchive" : "Archive"}
+                            </button>
+                            <hr />
+                            <button
+                                className="danger"
+                                onClick={() =>
+                                    void deleteParent(name, () => navigate("/testcases"))
+                                }
+                            >
+                                Delete
+                            </button>
+                        </Menu>
                     </>
                 )
             }
         >
             <Alert>{testCase.error ?? testCases.error ?? comparison.error}</Alert>
             <QueryErrors errors={comparison.data?.errors} />
-            <SectionNav sections={SECTIONS} />
+            <SectionNav
+                sections={SECTIONS}
+                end={
+                    <TimeRangeSelect
+                        value={rangeValue}
+                        sinceStartLabel={burnStart !== undefined ? "Since burn start" : undefined}
+                        onChange={setRange}
+                    />
+                }
+            />
 
             <Section
                 id="matrix"
@@ -386,26 +407,17 @@ export function TestCaseParentView({
                 loading={comparison.loading && comparison.data !== undefined}
                 description={`Each template on every variant's deployment. ${summaryWindowNote(range, burnEnd !== undefined)} Δ is relative to the baseline variant.`}
                 actions={
-                    <span className="row">
-                        <select
-                            aria-label="Metric"
-                            value={metricKey}
-                            onChange={(e) => setMetricKey(e.target.value)}
-                        >
-                            {metrics.map((x) => (
-                                <option key={x.key} value={x.key}>
-                                    {x.label}
-                                </option>
-                            ))}
-                        </select>
-                        <TimeRangeSelect
-                            value={rangeValue}
-                            sinceStartLabel={
-                                burnStart !== undefined ? "Since burn start" : undefined
-                            }
-                            onChange={setRange}
-                        />
-                    </span>
+                    <select
+                        aria-label="Metric"
+                        value={metricKey}
+                        onChange={(e) => setMetricKey(e.target.value)}
+                    >
+                        {metrics.map((x) => (
+                            <option key={x.key} value={x.key}>
+                                {x.label}
+                            </option>
+                        ))}
+                    </select>
                 }
             >
                 {!m ? (
@@ -422,11 +434,7 @@ export function TestCaseParentView({
                 )}
             </Section>
 
-            <Section
-                id="timeline"
-                title="Timeline"
-                description="Every metric across all templates, one line per test case and deployment."
-            >
+            <Section id="timeline" title="Timeline">
                 <MetricsGrid
                     testids={testids}
                     endSeconds={burnEnd}
@@ -436,19 +444,11 @@ export function TestCaseParentView({
                 />
             </Section>
 
-            <Section
-                id="resources"
-                title="Resources"
-                description="CPU and memory of every deployment's server and worker pods over the same range."
-            >
+            <Section id="resources" title="Resources">
                 <ResourceCharts testids={testids} endSeconds={burnEnd} rangeSeconds={range} wide />
             </Section>
 
-            <Section
-                id="status"
-                title="Status"
-                description="Conditions, recent events and the full object."
-            >
+            <Section id="status" title="Status">
                 {m && (
                     <>
                         <ConditionList conditions={m.status?.conditions} />

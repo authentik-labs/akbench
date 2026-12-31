@@ -1,10 +1,12 @@
 import { api } from "../api";
 import { ActivityLog } from "../components/ActivityLog";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { MetricsGrid } from "../components/MetricsChart";
 import { ObjectYaml } from "../components/ObjectYaml";
 import { Badge, ConditionList } from "../components/Status";
-import { Alert, confirmAndRun, Empty, formatTimestamp, Page, Table } from "../components/ui";
-import { metricsAnchorFromRuns, newestFirst } from "../format";
+import { ago, Alert, confirmAndRun, Empty, Page, Section, Table } from "../components/ui";
+import { formatDuration, metricsAnchorFromRuns, newestFirst } from "../format";
 import { shellLinkForCluster } from "../shell/links";
 import { printReport } from "../theme";
 import { hardwareDiffers, testCaseDeployments, testRunDeployment } from "../types";
@@ -18,7 +20,7 @@ export function TestRunsPage() {
     const runs = useResource(() => api.testRuns(), [], 5000, "TestRun");
     const sorted = runs.data && newestFirst(runs.data);
     return (
-        <Page title="Test runs" subtitle="One-shot runs of Quick test cases.">
+        <Page title="Test runs">
             <Alert>{runs.error}</Alert>
             <Table
                 rows={sorted}
@@ -28,7 +30,9 @@ export function TestRunsPage() {
                     {
                         label: "Run",
                         render: (r) => (
-                            <Link to={`/testruns/${r.metadata.name}`}>{r.metadata.name}</Link>
+                            <Link className="name" to={`/testruns/${r.metadata.name}`}>
+                                {r.metadata.name}
+                            </Link>
                         ),
                     },
                     {
@@ -49,35 +53,45 @@ export function TestRunsPage() {
                     },
                     {
                         label: "Started",
-                        render: (r) =>
-                            formatTimestamp(r.status?.startTime ?? r.metadata.creationTimestamp),
+                        render: (r) => ago(r.status?.startTime),
                     },
                     {
-                        label: "Completed",
-                        render: (r) => formatTimestamp(r.status?.completionTime),
+                        label: "Duration",
+                        render: (r) =>
+                            r.status?.startTime && r.status.completionTime ? (
+                                formatDuration(
+                                    (Date.parse(r.status.completionTime) -
+                                        Date.parse(r.status.startTime)) /
+                                        1000,
+                                )
+                            ) : (
+                                <span className="muted">In progress</span>
+                            ),
                     },
                     {
                         label: "",
                         className: "actions",
                         render: (r) => (
-                            <button
-                                className="small danger"
-                                onClick={() =>
-                                    void confirmAndRun(
-                                        {
-                                            title: "Delete test run",
-                                            message: `Delete test run "${r.metadata.name}"?`,
-                                            confirmLabel: "Delete",
-                                            danger: true,
-                                        },
-                                        () => api.deleteTestRun(r.metadata.name),
-                                        runs.reload,
-                                        `Deleted ${r.metadata.name}`,
-                                    )
-                                }
-                            >
-                                Delete
-                            </button>
+                            <Menu label={`Actions for ${r.metadata.name}`}>
+                                <button
+                                    className="danger"
+                                    onClick={() =>
+                                        void confirmAndRun(
+                                            {
+                                                title: "Delete test run",
+                                                message: `Delete test run "${r.metadata.name}"?`,
+                                                confirmLabel: "Delete",
+                                                danger: true,
+                                            },
+                                            () => api.deleteTestRun(r.metadata.name),
+                                            runs.reload,
+                                            `Deleted ${r.metadata.name}`,
+                                        )
+                                    }
+                                >
+                                    Delete
+                                </button>
+                            </Menu>
                         ),
                     },
                 ]}
@@ -136,9 +150,20 @@ export function TestRunViewPage() {
             (a.spec.deploymentRef?.name ?? "").localeCompare(b.spec.deploymentRef?.name ?? ""),
         );
 
+    const duration =
+        status?.startTime && status.completionTime
+            ? (Date.parse(status.completionTime) - Date.parse(status.startTime)) / 1000
+            : undefined;
+    // Why a failed run failed is the one thing to know about it.
+    const failure =
+        status?.phase === "Failed"
+            ? status.conditions?.find((c) => c.status === "False" && c.message)?.message
+            : undefined;
+
     return (
         <Page
-            title={<span className="mono">{name}</span>}
+            title={name}
+            status={run.data && <Badge value={status?.phase ?? "Pending"} />}
             subtitle={
                 testCaseName && (
                     <>
@@ -150,48 +175,50 @@ export function TestRunViewPage() {
                                 <Link to={`/deployments/${deploymentName}`}>{deploymentName}</Link>
                             </>
                         )}
+                        {status?.startTime && <> · started {ago(status.startTime)}</>}
+                        {duration !== undefined && ` · took ${formatDuration(duration)}`}
                     </>
                 )
             }
             actions={
-                anchor && (
-                    <button className="small" onClick={printReport}>
-                        Report (PDF)
-                    </button>
-                )
+                <>
+                    {jobName && namespace && (
+                        <Link
+                            className="button"
+                            to={shellLinkForCluster(
+                                cluster,
+                                `kubectl logs -n ${namespace} job/${jobName} --tail=500`,
+                                namespace,
+                            )}
+                        >
+                            <Icon name="terminal" />
+                            k6 logs
+                        </Link>
+                    )}
+                    {anchor && <button onClick={printReport}>Report (PDF)</button>}
+                </>
             }
         >
             <Alert>{run.error}</Alert>
+            <Alert>{failure}</Alert>
             {batch.length > 1 && (
-                <div className="panel chips">
-                    <span className="muted">
-                        Run now started {batch.length} runs, one per target:
-                    </span>
-                    {batch.map((r) =>
-                        r.metadata.name === name ? (
-                            <span
-                                key={r.metadata.name}
-                                className="chip current"
-                                aria-current="page"
-                            >
-                                {r.spec.deploymentRef?.name ?? r.metadata.name}{" "}
-                                <Badge value={r.status?.phase ?? "Pending"} />
-                            </span>
-                        ) : (
-                            <Link
-                                key={r.metadata.name}
-                                className="chip"
-                                to={`/testruns/${r.metadata.name}`}
-                            >
-                                {r.spec.deploymentRef?.name ?? r.metadata.name}{" "}
-                                <Badge value={r.status?.phase ?? "Pending"} />
-                            </Link>
-                        ),
-                    )}
-                    <Link to={`/testcases/${testCaseName}`} style={{ marginLeft: "auto" }}>
+                <nav className="chips" aria-label="Runs started together">
+                    <span className="muted">Started together</span>
+                    {batch.map((r) => (
+                        <Link
+                            key={r.metadata.name}
+                            className={r.metadata.name === name ? "chip current" : "chip"}
+                            aria-current={r.metadata.name === name ? "page" : undefined}
+                            to={`/testruns/${r.metadata.name}`}
+                        >
+                            {r.spec.deploymentRef?.name ?? r.metadata.name}
+                            <Badge value={r.status?.phase ?? "Pending"} />
+                        </Link>
+                    ))}
+                    <Link className="push" to={`/testcases/${testCaseName}`}>
                         Compare targets
                     </Link>
-                </div>
+                </nav>
             )}
             {hardwareDiffers(batch) && (
                 <Alert kind="info">
@@ -200,34 +227,19 @@ export function TestRunViewPage() {
                     cluster.
                 </Alert>
             )}
-            {run.data && (
-                <div className="panel">
-                    <div className="row" style={{ marginBottom: 8 }}>
-                        <Badge value={status?.phase ?? "Pending"} />
-                        <span className="muted">
-                            {formatTimestamp(status?.startTime)} →{" "}
-                            {formatTimestamp(status?.completionTime)}
-                        </span>
-                        {jobName && namespace && (
-                            <Link
-                                className="button small"
-                                to={shellLinkForCluster(
-                                    cluster,
-                                    `kubectl logs -n ${namespace} job/${jobName} --tail=500`,
-                                    namespace,
-                                )}
-                            >
-                                k6 logs
-                            </Link>
-                        )}
-                    </div>
-                    <ConditionList conditions={status?.conditions} />
-                    <ActivityLog path="testruns" name={name} />
-                </div>
-            )}
+            <Section id="metrics" title="Metrics">
+                {!anchor || !testCaseName ? (
+                    <Empty>Metrics show once the run completes.</Empty>
+                ) : (
+                    <MetricsGrid
+                        testids={[testCaseName]}
+                        endSeconds={anchor.endSeconds}
+                        rangeSeconds={anchor.rangeSeconds}
+                    />
+                )}
+            </Section>
             {status?.hardware && status.hardware.length > 0 && (
-                <>
-                    <h2>Hardware</h2>
+                <Section id="hardware" title="Hardware">
                     <Table
                         rows={status.hardware}
                         rowKey={(h) => `${h.role}/${h.node}`}
@@ -248,19 +260,15 @@ export function TestRunViewPage() {
                             },
                         ]}
                     />
-                </>
+                </Section>
             )}
-            <h2>Metrics</h2>
-            {!anchor || !testCaseName ? (
-                <Empty>Run still in progress - metrics will show once it completes.</Empty>
-            ) : (
-                <MetricsGrid
-                    testids={[testCaseName]}
-                    endSeconds={anchor.endSeconds}
-                    rangeSeconds={anchor.rangeSeconds}
-                />
+            {run.data && (
+                <Section id="status" title="Status">
+                    <ConditionList conditions={status?.conditions} />
+                    <ActivityLog path="testruns" name={name} />
+                    <ObjectYaml object={run.data} />
+                </Section>
             )}
-            <ObjectYaml object={run.data} />
         </Page>
     );
 }

@@ -1,18 +1,22 @@
-import { SINCE_START, TIME_RANGES } from "../format";
+import { formatDuration, SINCE_START, TIME_RANGES } from "../format";
 import { confirm, type ConfirmOptions } from "./Confirm";
+import { Icon } from "./Icon";
 import { toast } from "./Toast";
 
 // The handful of layout/feedback primitives every page shares.
-import { FormEvent, ReactNode, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
 export function Page({
     title,
+    status,
     subtitle,
     actions,
     children,
 }: {
     title: ReactNode;
+    /** An object's current state, shown beside its name. */
+    status?: ReactNode;
     subtitle?: ReactNode;
     actions?: ReactNode;
     children: ReactNode;
@@ -21,7 +25,10 @@ export function Page({
         <>
             <div className="page-head">
                 <div>
-                    <h1>{title}</h1>
+                    <h1>
+                        {title}
+                        {status}
+                    </h1>
                     {subtitle && <div className="sub">{subtitle}</div>}
                 </div>
                 {actions && <div className="row">{actions}</div>}
@@ -32,8 +39,9 @@ export function Page({
 }
 
 /**
- * Section is one titled card of a long page: a header bar with the
- * section's own controls, then its body. id is its SectionNav anchor.
+ * Section is one titled part of a page: its heading with the section's own
+ * controls, then its body. id is its SectionNav anchor. hideTitle keeps the
+ * heading for screen readers only, for a section that needs no introduction.
  */
 export function Section({
     id,
@@ -41,6 +49,7 @@ export function Section({
     description,
     actions,
     loading,
+    hideTitle = false,
     children,
 }: {
     id: string;
@@ -52,6 +61,7 @@ export function Section({
      * and whatever the body still shows from before dimmed until it's back.
      */
     loading?: boolean;
+    hideTitle?: boolean;
     children: ReactNode;
 }) {
     return (
@@ -61,7 +71,7 @@ export function Section({
             aria-labelledby={`${id}-title`}
             aria-busy={loading || undefined}
         >
-            <header className="section-bar">
+            <header className={hideTitle ? "visually-hidden" : "section-bar"}>
                 <div>
                     <h2 id={`${id}-title`} className="row">
                         {title}
@@ -80,13 +90,32 @@ export function Section({
  * SectionNav jumps between a page's Sections. It scrolls rather than
  * linking to #id, so the page's own search params and history stay put.
  */
-export function SectionNav({ sections }: { sections: { id: string; label: string }[] }) {
+export function SectionNav({
+    sections,
+    end,
+}: {
+    sections: { id: string; label: string }[];
+    end?: ReactNode;
+}) {
+    const [current, setCurrent] = useState(sections[0]?.id);
+    useEffect(() => {
+        const onScroll = () => {
+            const seen = sections.filter(
+                (s) =>
+                    (document.getElementById(s.id)?.getBoundingClientRect().top ?? Infinity) < 120,
+            );
+            setCurrent(seen.at(-1)?.id ?? sections[0]?.id);
+        };
+        window.addEventListener("scroll", onScroll, { passive: true });
+        return () => window.removeEventListener("scroll", onScroll);
+    }, [sections]);
     return (
         <nav className="section-nav" aria-label="Sections">
             {sections.map((s) => (
                 <button
                     key={s.id}
                     type="button"
+                    className={s.id === current ? "on" : undefined}
                     onClick={() =>
                         document
                             .getElementById(s.id)
@@ -96,6 +125,7 @@ export function SectionNav({ sections }: { sections: { id: string; label: string
                     {s.label}
                 </button>
             ))}
+            {end && <div className="end">{end}</div>}
         </nav>
     );
 }
@@ -110,7 +140,12 @@ export function Alert({
     if (!children) {
         return null;
     }
-    return <div className={`alert ${kind}`}>{children}</div>;
+    return (
+        <div className={`alert ${kind}`}>
+            <Icon name={kind === "error" ? "warning--alt" : "information"} />
+            <div>{children}</div>
+        </div>
+    );
 }
 
 /** Spinner is a small inline busy indicator, sized to the surrounding text. */
@@ -159,26 +194,30 @@ export function Table<T>({
         return <Empty>{empty}</Empty>;
     }
     return (
-        <table className="table">
-            <thead>
-                <tr>
-                    {columns.map((c) => (
-                        <th key={c.label}>{c.label}</th>
-                    ))}
-                </tr>
-            </thead>
-            <tbody>
-                {rows.map((row) => (
-                    <tr key={rowKey(row)}>
+        <div className="table-scroll">
+            <table className="table">
+                <thead>
+                    <tr>
                         {columns.map((c) => (
-                            <td key={c.label} className={c.className}>
-                                {c.render(row)}
-                            </td>
+                            <th key={c.label} className={c.className}>
+                                {c.label}
+                            </th>
                         ))}
                     </tr>
-                ))}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={rowKey(row)}>
+                            {columns.map((c) => (
+                                <td key={c.label} className={c.className}>
+                                    {c.render(row)}
+                                </td>
+                            ))}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
     );
 }
 
@@ -228,6 +267,7 @@ export function Field({
 
 export interface WizardStep {
     label: string;
+    question?: string;
     body: ReactNode;
     /** Checks the browser can't: native required/min only see the step on screen. */
     validate?: () => string | undefined;
@@ -286,7 +326,7 @@ export function Wizard({
     }
 
     return (
-        <form onSubmit={submit}>
+        <form onSubmit={submit} className="wizard">
             <ol className="wizard-steps">
                 {steps.map((s, i) => (
                     <li key={s.label}>
@@ -305,7 +345,7 @@ export function Wizard({
             </ol>
             <Alert>{invalid ?? error}</Alert>
             <fieldset>
-                <legend>{steps[step].label}</legend>
+                <legend>{steps[step].question ?? steps[step].label}</legend>
                 {steps[step].body}
             </fieldset>
             <div className="form-actions">
@@ -342,8 +382,8 @@ export function Stat({
 }) {
     return (
         <div className="panel stat">
-            <div className="value">{value}</div>
             <div className="label">{label}</div>
+            <div className="value">{value}</div>
             {hint && <div className="hint">{hint}</div>}
         </div>
     );
@@ -439,4 +479,17 @@ export async function confirmAndRun(
 
 export function formatTimestamp(value: string | undefined): string {
     return value ? new Date(value).toLocaleString() : "-";
+}
+
+/** ago is a timestamp as elapsed time, with the exact one on hover. */
+export function ago(value: string | undefined): ReactNode {
+    if (!value) {
+        return <span className="muted">Not started</span>;
+    }
+    const seconds = (Date.now() - Date.parse(value)) / 1000;
+    return (
+        <time dateTime={value} title={formatTimestamp(value)}>
+            {seconds < 60 ? "Just now" : `${formatDuration(seconds).split(" ")[0]} ago`}
+        </time>
+    );
 }

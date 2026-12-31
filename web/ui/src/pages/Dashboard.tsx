@@ -1,14 +1,22 @@
 import { api } from "../api";
+import { Icon } from "../components/Icon";
 import { MatrixGrid } from "../components/Matrix";
 import { NodePlacement } from "../components/Placement";
 import { PullRequestLink } from "../components/PullRequestLink";
 import { QueryErrors } from "../components/QueryErrors";
 import { Badge } from "../components/Status";
 import { buildTargetRows, burnStatus, TargetTable } from "../components/Targets";
-import { Alert, Empty, formatTimestamp, Loading, Page, Stat, Table } from "../components/ui";
+import { ago, Alert, Empty, Loading, Page, Stat, Table } from "../components/ui";
 import { formatMetricValue } from "../format";
 import { PULL_REQUEST_LABEL } from "../github";
-import { isParent, PARENT_LABEL, RangePoint, TestCase, testRunDeployment } from "../types";
+import {
+    isParent,
+    PARENT_LABEL,
+    RangePoint,
+    TestCase,
+    testCaseBaseline,
+    testRunDeployment,
+} from "../types";
 import { useResource } from "../useResource";
 
 import { Link } from "react-router";
@@ -20,16 +28,14 @@ const BURN_SUMMARY_METRICS = ["iterations", "iteration_duration_p95", "http_req_
 const TREND_METRIC = "iteration_duration_p95";
 const TREND_RANGE_SECONDS = 6 * 3600;
 const DAY_MS = 86400 * 1000;
-// Where each workload cluster's own observability stack runs
-// (render.ObservabilityNamespace). An alert there means the numbers on this
-// page may be wrong, so it's raised as a banner rather than just counted.
-const OBSERVABILITY_NAMESPACE = "bench-system";
+const sentence = (text?: string) => text && text[0].toUpperCase() + text.slice(1);
+const baselineTarget = (tc: TestCase, rows: ReturnType<typeof buildTargetRows>) =>
+    rows.find((r) => r.deploymentName === testCaseBaseline(tc.spec))?.target;
 
 export function DashboardPage() {
     const deployments = useResource(() => api.deployments(), [], 15000);
     const testCases = useResource(() => api.testCases(), [], 15000);
     const runs = useResource(() => api.testRuns(), [], 10000);
-    const clusters = useResource(() => api.clusters(), [], 30000);
     const alerts = useResource(() => api.alerts(), [], 30000);
 
     const burnTests = (testCases.data ?? [])
@@ -77,7 +83,6 @@ export function DashboardPage() {
         };
     });
     const targets = groups.flatMap((g) => g.rows);
-    const notReadyTargets = targets.filter((r) => r.ready === false).length;
     const total = (key: string) => targets.reduce((sum, r) => sum + (r.values[key] ?? 0), 0);
     const worst = (key: string) =>
         targets
@@ -89,20 +94,6 @@ export function DashboardPage() {
     const slowest = worst("http_req_duration_p99");
     const mostFailing = worst("http_req_failed");
     const firing = (alerts.data?.items ?? []).filter((a) => a.state === "active");
-    // One banner per alert per cluster: the same rule fires once per pod/instance.
-    const monitoringAlerts = [
-        ...new Map(
-            firing
-                // The management cluster only alerts about workload clusters' monitoring.
-                .filter(
-                    (a) =>
-                        a.labels.namespace === OBSERVABILITY_NAMESPACE ||
-                        a.cluster === "management",
-                )
-                .map((a) => [`${a.cluster}/${a.labels.alertname}`, a]),
-        ).values(),
-    ];
-
     const quickRuns = [...(runs.data ?? [])].sort((a, b) =>
         (b.metadata.creationTimestamp ?? "").localeCompare(a.metadata.creationTimestamp ?? ""),
     );
@@ -119,13 +110,13 @@ export function DashboardPage() {
     return (
         <Page
             title="Dashboard"
-            subtitle="Sustained load on your authentik deployments, and recent quick runs."
             actions={
                 <>
                     <Link className="button" to="/compare">
                         Compare
                     </Link>
                     <Link className="button primary" to="/testcases/new">
+                        <Icon name="add" />
                         New test case
                     </Link>
                 </>
@@ -133,22 +124,62 @@ export function DashboardPage() {
         >
             <Alert>{deployments.error ?? testCases.error ?? runs.error ?? live.error}</Alert>
             <QueryErrors errors={live.data?.errors} />
-            {monitoringAlerts.map((a) => (
-                <Alert key={`${a.cluster}/${a.labels.alertname}`}>
-                    <Link to="/alerts">{a.labels.alertname}</Link> on{" "}
-                    <Link to={`/clusters/${a.cluster}`}>{a.cluster}</Link>
-                    {a.annotations.summary && `: ${a.annotations.summary}`}
-                </Alert>
-            ))}
+            {(firing.length > 0 || notReady.length > 0 || failedLastDay > 0) && (
+                <ul className="attention-list" aria-label="Needs attention">
+                    {[
+                        ...new Map(
+                            firing.map((a) => [`${a.cluster}/${a.labels.alertname}`, a]),
+                        ).values(),
+                    ].map((a) => (
+                        <li key={`${a.cluster}/${a.labels.alertname}`}>
+                            <Icon name="warning--alt" />
+                            <span>
+                                <strong>{a.labels.alertname}</strong> on {a.cluster}
+                                {a.annotations.summary && (
+                                    <span className="muted"> · {a.annotations.summary}</span>
+                                )}
+                            </span>
+                            <Link to="/alerts">View alert</Link>
+                        </li>
+                    ))}
+                    {notReady.map((d) => (
+                        <li key={d.metadata.name}>
+                            <Icon name="warning--alt" />
+                            <span>
+                                <strong>{d.metadata.name}</strong> is not ready
+                                <span className="muted">
+                                    {" · "}
+                                    {d.status?.conditions?.find((c) => c.type === "Ready")
+                                        ?.message ?? d.status?.phase}
+                                </span>
+                            </span>
+                            <Link to={`/deployments/${d.metadata.name}`}>View deployment</Link>
+                        </li>
+                    ))}
+                    {failedLastDay > 0 && (
+                        <li>
+                            <Icon name="warning--alt" />
+                            <span>
+                                <strong>
+                                    {failedLastDay} of {lastDay.length} quick runs
+                                </strong>{" "}
+                                failed in the last 24 hours
+                            </span>
+                            <Link to="/testruns">View runs</Link>
+                        </li>
+                    )}
+                </ul>
+            )}
             <div className="stats">
                 <Stat
                     value={live.data ? formatMetricValue(total("http_reqs"), "req/s") : "-"}
-                    label="Requests/s under burn"
-                    hint={`${burnTests.length} burn tests · ${targets.length} targets`}
+                    label="Requests/s"
+                    hint={`Across ${targets.length} targets`}
                 />
                 <Stat
                     value={live.data ? formatMetricValue(total("iterations"), "tx/s") : "-"}
-                    label="Transactions/s under burn"
+                    label="Transactions/s"
+                    hint="Last minute"
                 />
                 <Stat
                     value={formatMetricValue(slowest?.values.http_req_duration_p99, "s")}
@@ -160,38 +191,13 @@ export function DashboardPage() {
                     label="Highest failure rate"
                     hint={mostFailing?.deploymentName}
                 />
-                <Stat
-                    value={alerts.data ? <Link to="/alerts">{firing.length}</Link> : "-"}
-                    label="Alerts firing"
-                    hint={
-                        firing.length
-                            ? [...new Set(firing.map((a) => a.cluster))].join(", ")
-                            : undefined
-                    }
-                />
-                <Stat
-                    value={deployments.data?.length ?? "-"}
-                    label="Deployments"
-                    hint={notReady.length ? `${notReady.length} not ready` : "All ready"}
-                />
-                <Stat
-                    value={runs.data ? lastDay.length : "-"}
-                    label="Quick runs · 24 h"
-                    hint={failedLastDay ? `${failedLastDay} failed` : undefined}
-                />
-                <Stat value={clusters.data?.length ?? "-"} label="Clusters" />
             </div>
 
             <div className="section-head">
                 <div>
                     <h2>Burn tests</h2>
-                    <div className="muted">
-                        Each test drives one or more targets with the same load. Live values cover
-                        the last minute; the trend shows p95 over 6 hours. A parent test case shows
-                        p95 per template and variant, against its baseline.
-                    </div>
                 </div>
-                {notReadyTargets > 0 && <Badge value="Not ready" />}
+                <Link to="/testcases">All test cases</Link>
             </div>
             {!testCases.data && !testCases.error ? (
                 <Loading />
@@ -209,31 +215,25 @@ export function DashboardPage() {
                         return (
                             <div className="group" key={tc.metadata.name}>
                                 <div className="group-head">
-                                    <span>
+                                    <span className="row">
                                         <Link
+                                            className="title"
                                             to={`/testcases/${tc.metadata.name}`}
-                                            className="mono"
                                         >
-                                            <strong>{tc.metadata.name}</strong>
-                                        </Link>{" "}
-                                        <span className="muted">
-                                            · {rows.length}{" "}
-                                            {rows.length === 1 ? "target" : "targets"} ·{" "}
-                                            {tc.spec.vus} VUs each
-                                            {burn && ` · ${burn}`}
-                                            {tc.metadata.labels?.[PULL_REQUEST_LABEL] && (
-                                                <>
-                                                    {" · "}
-                                                    <PullRequestLink labels={tc.metadata.labels} />
-                                                </>
-                                            )}
-                                        </span>
+                                            {tc.metadata.name}
+                                        </Link>
+                                        {tc.metadata.labels?.[PULL_REQUEST_LABEL] && (
+                                            <PullRequestLink labels={tc.metadata.labels} />
+                                        )}
                                     </span>
-                                    {degraded > 0 ? (
-                                        <Badge value="Not ready" />
-                                    ) : (
-                                        <Badge value={tc.status?.phase ?? "Pending"} />
-                                    )}
+                                    <span className="row muted">
+                                        {tc.spec.vus} VUs each
+                                        {degraded > 0 ? (
+                                            <Badge value="Not ready" />
+                                        ) : (
+                                            <Badge value="Ready" label={sentence(burn)} />
+                                        )}
+                                    </span>
                                 </div>
                                 <TargetTable
                                     rows={rows}
@@ -241,6 +241,8 @@ export function DashboardPage() {
                                     metricKeys={BURN_SUMMARY_METRICS}
                                     loading={live.loading && !live.data}
                                     sparklines={sparklines}
+                                    dashboard
+                                    baseline={baselineTarget(tc, rows)}
                                 />
                             </div>
                         );
@@ -254,23 +256,21 @@ export function DashboardPage() {
                 return (
                     <div className="group" key={m.metadata.name}>
                         <div className="group-head">
-                            <span>
-                                <Link to={`/testcases/${m.metadata.name}`} className="mono">
-                                    <strong>{m.metadata.name}</strong>
-                                </Link>{" "}
-                                <span className="muted">
-                                    · {(m.spec.variants ?? []).map((v) => v.name).join(" vs ")} ·{" "}
-                                    {m.spec.vus} VUs each
-                                    {burn && ` · ${burn}`}
-                                    {m.metadata.labels?.[PULL_REQUEST_LABEL] && (
-                                        <>
-                                            {" · "}
-                                            <PullRequestLink labels={m.metadata.labels} />
-                                        </>
-                                    )}
-                                </span>
+                            <span className="row">
+                                <Link className="title" to={`/testcases/${m.metadata.name}`}>
+                                    {m.metadata.name}
+                                </Link>
+                                {m.metadata.labels?.[PULL_REQUEST_LABEL] && (
+                                    <PullRequestLink labels={m.metadata.labels} />
+                                )}
                             </span>
-                            <Badge value={m.status?.phase ?? "Pending"} />
+                            <span className="row muted">
+                                {m.spec.vus} VUs each
+                                <Badge
+                                    value={m.status?.phase ?? "Pending"}
+                                    label={sentence(burn)}
+                                />
+                            </span>
                         </div>
                         <MatrixGrid
                             parent={m}
@@ -282,47 +282,21 @@ export function DashboardPage() {
                 );
             })}
 
-            {notReady.length > 0 && (
-                <>
-                    <h2>Needs attention</h2>
-                    <div className="row">
-                        {notReady.map((d) => (
-                            <Link
-                                key={d.metadata.name}
-                                className="button small"
-                                to={`/deployments/${d.metadata.name}`}
-                            >
-                                {d.metadata.name} <Badge value={d.status?.phase} />
-                            </Link>
-                        ))}
-                    </div>
-                </>
-            )}
-
-            <div className="section-head">
-                <div>
-                    <h2>Node placement</h2>
-                    <div className="muted">
-                        Which node each deployment's pods run on. An outlined node holds more than
-                        one deployment.
-                    </div>
-                </div>
-            </div>
-            <NodePlacement />
-
             <div className="section-head">
                 <h2>Recent quick runs</h2>
                 <Link to="/testruns">All runs</Link>
             </div>
             <Table
-                rows={runs.data && quickRuns.slice(0, 8)}
+                rows={runs.data && quickRuns.slice(0, 5)}
                 rowKey={(r) => r.metadata.name}
                 empty="No quick runs yet."
                 columns={[
                     {
                         label: "Run",
                         render: (r) => (
-                            <Link to={`/testruns/${r.metadata.name}`}>{r.metadata.name}</Link>
+                            <Link className="name" to={`/testruns/${r.metadata.name}`}>
+                                {r.metadata.name}
+                            </Link>
                         ),
                     },
                     {
@@ -343,11 +317,14 @@ export function DashboardPage() {
                     },
                     {
                         label: "Started",
-                        render: (r) =>
-                            formatTimestamp(r.status?.startTime ?? r.metadata.creationTimestamp),
+                        render: (r) => ago(r.status?.startTime ?? r.metadata.creationTimestamp),
                     },
                 ]}
             />
+            <div className="section-head">
+                <h2>Node placement</h2>
+            </div>
+            <NodePlacement />
         </Page>
     );
 }

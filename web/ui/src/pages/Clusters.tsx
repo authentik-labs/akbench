@@ -1,10 +1,22 @@
 import { api, MANAGEMENT_CLUSTER } from "../api";
 import { ActivityLog } from "../components/ActivityLog";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { MonitoringCharts } from "../components/MetricsChart";
 import { ObjectYaml } from "../components/ObjectYaml";
+import { ShellCommand, ShellLinks } from "../components/ShellLinks";
 import { AddonList, Badge, ConditionList, StatusBadge } from "../components/Status";
 import { toast } from "../components/Toast";
-import { Alert, confirmAndRun, errorMessage, Field, Page, Table } from "../components/ui";
+import {
+    Alert,
+    confirmAndRun,
+    errorMessage,
+    Field,
+    Page,
+    Section,
+    SectionNav,
+    Table,
+} from "../components/ui";
 import { formatDuration } from "../format";
 import { k8sNameInput } from "../github";
 import { shellLinkForCluster } from "../shell/links";
@@ -20,14 +32,27 @@ import { useResource } from "../useResource";
 import { FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
+const RECONCILE_HINT = "Apply this cluster again now instead of waiting for the next update.";
+
+async function reconcile(name: string, after?: () => void) {
+    try {
+        await api.kickWorkloadCluster(name);
+        after?.();
+        toast.success(`Reconciling ${name}`);
+    } catch (err) {
+        toast.error(errorMessage(err));
+    }
+}
+
 export function ClustersPage() {
     const clusters = useResource(() => api.clusters(), [], 5000, "WorkloadCluster");
     return (
         <Page
             title="Clusters"
-            subtitle="Where deployments and test runners run: the management cluster plus every provisioned workload cluster."
+            subtitle="Where deployments and test runners run."
             actions={
                 <Link className="button primary" to="/clusters/new">
+                    <Icon name="add" />
                     Register cluster
                 </Link>
             }
@@ -40,7 +65,11 @@ export function ClustersPage() {
                 columns={[
                     {
                         label: "Name",
-                        render: (c) => <Link to={`/clusters/${c.name}`}>{c.name}</Link>,
+                        render: (c) => (
+                            <Link className="name" to={`/clusters/${c.name}`}>
+                                {c.name}
+                            </Link>
+                        ),
                     },
                     { label: "Role", render: (c) => (c.management ? "Management" : "Workload") },
                     { label: "Phase", render: (c) => <Badge value={c.phase} /> },
@@ -60,35 +89,26 @@ export function ClustersPage() {
                         label: "",
                         className: "actions",
                         render: (c) => (
-                            <span className="row" style={{ justifyContent: "flex-end" }}>
+                            <span className="row nowrap end">
                                 <Link
                                     className="button small"
                                     to={shellLinkForCluster(c.management ? undefined : c.name)}
                                 >
+                                    <Icon name="terminal" />
                                     Shell
                                 </Link>
                                 {!c.management && (
-                                    <>
+                                    <Menu label={`Actions for ${c.name}`}>
+                                        <Link to={`/clusters/${c.name}/edit`}>Edit</Link>
                                         <button
-                                            className="small"
-                                            title="Nudge the operator into reconciling this cluster right now, instead of waiting for its next naturally-triggered update."
-                                            onClick={() =>
-                                                void api
-                                                    .kickWorkloadCluster(c.name)
-                                                    .then(() => toast.success(`Kicked ${c.name}`))
-                                                    .catch((err) => toast.error(errorMessage(err)))
-                                            }
+                                            title={RECONCILE_HINT}
+                                            onClick={() => void reconcile(c.name)}
                                         >
-                                            Kick
+                                            Reconcile now
                                         </button>
-                                        <Link
-                                            className="button small"
-                                            to={`/clusters/${c.name}/edit`}
-                                        >
-                                            Edit
-                                        </Link>
+                                        <hr />
                                         <button
-                                            className="small danger"
+                                            className="danger"
                                             onClick={() =>
                                                 void confirmAndRun(
                                                     {
@@ -105,7 +125,7 @@ export function ClustersPage() {
                                         >
                                             Deprovision
                                         </button>
-                                    </>
+                                    </Menu>
                                 )}
                             </span>
                         ),
@@ -267,7 +287,7 @@ function ClusterForm({ existing }: { existing?: WorkloadCluster }) {
                         </Field>
                         <Field
                             label="Infrastructure provider"
-                            help={<Link to="/infrastructure">Manage infrastructure</Link>}
+                            help={<Link to="/infrastructure">Manage providers</Link>}
                         >
                             <select
                                 disabled={locked || providers.length <= 1}
@@ -699,6 +719,26 @@ export function ClusterEditPage() {
     return existing.data ? <ClusterForm key={name} existing={existing.data} /> : null;
 }
 
+const CLUSTER_SECTIONS = [
+    { id: "status", label: "Status" },
+    { id: "nodes", label: "Nodes" },
+    { id: "observability", label: "Observability" },
+];
+
+const CLUSTER_COMMANDS: ShellCommand[] = [
+    { label: "Nodes", command: "kubectl get nodes -o wide" },
+    {
+        label: "Unhealthy pods",
+        command:
+            "kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded",
+    },
+    { label: "Node usage", command: "kubectl top nodes" },
+    {
+        label: "Recent events",
+        command: "kubectl get events -A --sort-by=.lastTimestamp | tail -50",
+    },
+];
+
 /**
  * A cluster's view. "Is this cluster healthy" is a kubectl question, so the
  * main action is a shell on it; this page adds what the shell can't show at
@@ -722,209 +762,170 @@ export function ClusterViewPage() {
         10000,
     );
     const poolSize = (pool: string) => nodes.data?.pools.find((p) => p.name === pool);
-    const [kicking, setKicking] = useState(false);
-
-    const kick = async () => {
-        setKicking(true);
-        try {
-            await api.kickWorkloadCluster(name);
-            wc.reload();
-            toast.success(`Kicked ${name}`);
-        } catch (err) {
-            toast.error(errorMessage(err));
-        } finally {
-            setKicking(false);
-        }
-    };
+    const sections = isManagement
+        ? []
+        : CLUSTER_SECTIONS.filter((x) => x.id !== "observability" || status?.prometheusURL);
 
     return (
         <Page
             title={name}
+            status={
+                wc.data && (
+                    <StatusBadge
+                        kind="workloadcluster"
+                        name={name}
+                        namespace={wc.data.metadata.namespace}
+                        phase={status?.phase}
+                        conditions={status?.conditions}
+                    />
+                )
+            }
             subtitle={
                 isManagement
-                    ? "The management cluster - where the operator and this UI run."
-                    : "WorkloadCluster"
+                    ? "The management cluster, where the operator and this UI run."
+                    : wc.data &&
+                      `Workload cluster · Kubernetes ${wc.data.spec.kubernetesVersion} · ${wc.data.spec.provider}`
             }
             actions={
                 <>
+                    {status?.grafanaURL && (
+                        <Link className="button" to={`/grafana/${encodeURIComponent(name)}`}>
+                            Grafana
+                        </Link>
+                    )}
+                    {!isManagement && (
+                        <Link className="button" to={`/clusters/${name}/edit`}>
+                            Edit
+                        </Link>
+                    )}
                     <Link className="button primary" to={shellLinkForCluster(shellTarget)}>
+                        <Icon name="terminal" />
                         Open shell
                     </Link>
                     {!isManagement && (
-                        <>
+                        <Menu label={`More actions for ${name}`}>
                             <button
-                                className="button"
-                                disabled={kicking}
-                                title="Nudge the operator into reconciling this cluster right now, instead of waiting for its next naturally-triggered update."
-                                onClick={() => void kick()}
+                                title={RECONCILE_HINT}
+                                onClick={() => void reconcile(name, wc.reload)}
                             >
-                                {kicking ? "Kicking…" : "Kick"}
+                                Reconcile now
                             </button>
-                            <Link className="button" to={`/clusters/${name}/edit`}>
-                                Edit
-                            </Link>
-                        </>
+                        </Menu>
                     )}
                 </>
             }
         >
             <Alert>{wc.error}</Alert>
-            <h2>Quick checks</h2>
-            <div className="row">
-                <Link
-                    className="button"
-                    to={shellLinkForCluster(shellTarget, "kubectl get nodes -o wide")}
-                >
-                    Nodes
-                </Link>
-                <Link
-                    className="button"
-                    to={shellLinkForCluster(
-                        shellTarget,
-                        "kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded",
-                    )}
-                >
-                    Unhealthy pods
-                </Link>
-                <Link className="button" to={shellLinkForCluster(shellTarget, "kubectl top nodes")}>
-                    Node usage
-                </Link>
-                <Link
-                    className="button"
-                    to={shellLinkForCluster(
-                        shellTarget,
-                        "kubectl get events -A --sort-by=.lastTimestamp | tail -50",
-                    )}
-                >
-                    Recent events
-                </Link>
-            </div>
+            {wc.data && <SectionNav sections={sections} />}
+            {isManagement && <ShellLinks cluster={shellTarget} commands={CLUSTER_COMMANDS} />}
 
             {wc.data && (
                 <>
-                    <h2>Status</h2>
-                    <div className="panel">
-                        <div className="row" style={{ marginBottom: 8 }}>
-                            <StatusBadge
-                                kind="workloadcluster"
-                                name={name}
-                                namespace={wc.data.metadata.namespace}
-                                phase={status?.phase}
-                                conditions={status?.conditions}
-                            />
-                            <span>
-                                Control plane{" "}
-                                <Badge value={status?.controlPlaneReady ? "Ready" : "Not ready"} />
-                            </span>
-                            <span>
-                                Infrastructure{" "}
-                                <Badge
-                                    value={status?.infrastructureReady ? "Ready" : "Not ready"}
-                                />
-                            </span>
-                            <span className="muted">
-                                Kubernetes {wc.data.spec.kubernetesVersion}
-                            </span>
-                        </div>
+                    <Section id="status" title="Status">
+                        <ShellLinks cluster={shellTarget} commands={CLUSTER_COMMANDS} />
                         <ConditionList conditions={status?.conditions} />
                         <AddonList
                             addons={status?.addons}
                             controlPlaneReady={status?.controlPlaneReady}
                         />
                         <ActivityLog path="workloadclusters" name={name} />
-                    </div>
+                    </Section>
 
-                    <h2>Worker pools</h2>
-                    <Table
-                        rows={pools}
-                        rowKey={(p) => p.name}
-                        empty="No worker pools."
-                        columns={[
-                            { label: "Pool", render: (p) => p.name },
-                            { label: "Role", render: (p) => <Badge value={roleLabel(p.role)} /> },
-                            {
-                                label: "Nodes",
-                                render: (p) => (
-                                    <PoolNodes
-                                        size={poolSize(p.name)}
-                                        loaded={nodes.data !== undefined}
-                                    />
-                                ),
-                            },
-                            {
-                                label: "Size",
-                                render: (p) =>
-                                    p.autoscaling
-                                        ? `autoscaling ${p.autoscaling.minReplicas ?? 0}-${p.autoscaling.maxReplicas}`
-                                        : `${p.replicas} (fixed)`,
-                            },
-                            {
-                                label: "Flavor",
-                                render: (p) =>
-                                    p.incus?.flavor ? flavorLabel(p.incus.flavor) : "-",
-                            },
-                            {
-                                label: "Incus target",
-                                render: (p) => p.incus?.target ?? "any",
-                            },
-                        ]}
-                    />
-
-                    <h2>Nodes</h2>
-                    <Alert>{nodes.error}</Alert>
-                    <Table
-                        rows={nodes.data?.machines}
-                        rowKey={(m) => m.name}
-                        empty="No machines yet - they appear once Cluster API starts provisioning."
-                        columns={[
-                            {
-                                label: "Node",
-                                render: (m) =>
-                                    m.nodeName ?? (
-                                        <span className="muted">{m.name} (not joined yet)</span>
+                    <Section id="nodes" title="Nodes">
+                        <Alert>{nodes.error}</Alert>
+                        <h3>Worker pools</h3>
+                        <Table
+                            rows={pools}
+                            rowKey={(p) => p.name}
+                            empty="No worker pools."
+                            columns={[
+                                { label: "Pool", render: (p) => p.name },
+                                { label: "Role", render: (p) => roleLabel(p.role) },
+                                {
+                                    label: "Nodes",
+                                    render: (p) => (
+                                        <PoolNodes
+                                            size={poolSize(p.name)}
+                                            loaded={nodes.data !== undefined}
+                                        />
                                     ),
-                            },
-                            { label: "Pool", render: (m) => m.pool },
-                            {
-                                label: "Status",
-                                render: (m) => (
-                                    <Badge value={m.ready ? "Ready" : (m.phase ?? "Pending")} />
-                                ),
-                            },
-                            { label: "Internal IP", render: (m) => m.internalIP ?? "-" },
-                            { label: "Version", render: (m) => m.version ?? "-" },
-                            {
-                                label: "Age",
-                                render: (m) =>
-                                    m.created
-                                        ? formatDuration(
-                                              (Date.now() - Date.parse(m.created)) / 1000,
-                                          )
-                                        : "-",
-                            },
-                        ]}
-                    />
+                                },
+                                {
+                                    label: "Size",
+                                    render: (p) =>
+                                        p.autoscaling
+                                            ? `Autoscales ${p.autoscaling.minReplicas ?? 0} to ${p.autoscaling.maxReplicas}`
+                                            : `Fixed at ${p.replicas}`,
+                                },
+                                {
+                                    label: "Flavor",
+                                    render: (p) =>
+                                        p.incus?.flavor ? (
+                                            <span className="nowrap">
+                                                {flavorLabel(p.incus.flavor)}
+                                            </span>
+                                        ) : (
+                                            "-"
+                                        ),
+                                },
+                                {
+                                    label: "Incus target",
+                                    render: (p) => p.incus?.target ?? "Any",
+                                },
+                            ]}
+                        />
+                        <h3>Machines</h3>
+                        <Table
+                            rows={nodes.data?.machines}
+                            rowKey={(m) => m.name}
+                            empty="No machines yet. They appear once Cluster API starts provisioning."
+                            columns={[
+                                {
+                                    label: "Node",
+                                    render: (m) =>
+                                        m.nodeName ? (
+                                            <span className="mono">{m.nodeName}</span>
+                                        ) : (
+                                            <span className="mono muted">
+                                                {m.name} (not joined yet)
+                                            </span>
+                                        ),
+                                },
+                                { label: "Pool", render: (m) => m.pool },
+                                {
+                                    label: "Status",
+                                    render: (m) => (
+                                        <Badge value={m.ready ? "Ready" : (m.phase ?? "Pending")} />
+                                    ),
+                                },
+                                {
+                                    label: "Internal IP",
+                                    render: (m) => (
+                                        <span className="mono">{m.internalIP ?? "-"}</span>
+                                    ),
+                                },
+                                { label: "Version", render: (m) => m.version ?? "-" },
+                                {
+                                    label: "Age",
+                                    className: "num",
+                                    render: (m) =>
+                                        m.created
+                                            ? formatDuration(
+                                                  (Date.now() - Date.parse(m.created)) / 1000,
+                                              )
+                                            : "-",
+                                },
+                            ]}
+                        />
+                    </Section>
 
-                    {(status?.prometheusURL || status?.grafanaURL) && (
-                        <>
-                            <h2>Observability</h2>
-                            <div className="row">
-                                {status?.prometheusURL && (
-                                    <span>
-                                        Prometheus: <code>{status.prometheusURL}</code>
-                                    </span>
-                                )}
-                                {status?.grafanaURL && (
-                                    <Link
-                                        className="button"
-                                        to={`/grafana/${encodeURIComponent(name)}`}
-                                    >
-                                        Open Grafana
-                                    </Link>
-                                )}
-                            </div>
-                            {status?.prometheusURL && <MonitoringCharts cluster={name} />}
-                        </>
+                    {status?.prometheusURL && (
+                        <Section id="observability" title="Observability">
+                            <p className="muted">
+                                Prometheus <code>{status.prometheusURL}</code>
+                            </p>
+                            <MonitoringCharts cluster={name} />
+                        </Section>
                     )}
                 </>
             )}
@@ -945,9 +946,11 @@ function PoolNodes({ size, loaded }: { size: ClusterPool | undefined; loaded: bo
     const scaling = size.desired !== size.current;
     return (
         <span>
-            <Badge value={size.ready === size.current && !scaling ? "Ready" : "Pending"} />{" "}
-            {size.ready}/{size.current} ready
-            {scaling && <span className="muted"> - scaling to {size.desired}</span>}
+            <Badge
+                value={size.ready === size.current && !scaling ? "Ready" : "Pending"}
+                label={`${size.ready}/${size.current} ready`}
+            />
+            {scaling && <span className="muted"> scaling to {size.desired}</span>}
         </span>
     );
 }

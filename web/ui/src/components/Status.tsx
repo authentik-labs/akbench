@@ -33,8 +33,8 @@ function phaseClass(phase?: string): string {
     }
 }
 
-export function Badge({ value }: { value: string | undefined }) {
-    return <span className={`badge ${phaseClass(value)}`}>{value ?? "Unknown"}</span>;
+export function Badge({ value, label }: { value: string | undefined; label?: string }) {
+    return <span className={`badge ${phaseClass(value)}`}>{label ?? value ?? "Unknown"}</span>;
 }
 
 export function StatusBadge({
@@ -83,7 +83,7 @@ export function StatusBadge({
                 <div className="popover">
                     <h3>Conditions</h3>
                     <ConditionList conditions={conditions} />
-                    <div style={{ marginTop: 10 }}>
+                    <div className="popover-foot">
                         <Link
                             to={shellLink(
                                 MANAGEMENT_CLUSTER,
@@ -91,13 +91,25 @@ export function StatusBadge({
                                 namespace,
                             )}
                         >
-                            Describe in shell (events) →
+                            Describe in shell
                         </Link>
                     </div>
                 </div>
             )}
         </span>
     );
+}
+
+/** ConditionState is a dot while a condition holds, and a labeled tag otherwise. */
+function ConditionState({ status }: { status: string }) {
+    if (status === "True") {
+        return (
+            <span className="badge dot ok">
+                <span className="visually-hidden">True</span>
+            </span>
+        );
+    }
+    return <Badge value={status === "False" ? "False" : "Unknown"} />;
 }
 
 export function ConditionList({ conditions }: { conditions?: Condition[] }) {
@@ -108,17 +120,9 @@ export function ConditionList({ conditions }: { conditions?: Condition[] }) {
         <div className="conditions">
             {conditions.map((c) => (
                 <div className="cond" key={c.type}>
-                    <Badge
-                        value={
-                            c.status === "True"
-                                ? "True"
-                                : c.status === "False"
-                                  ? "False"
-                                  : "Unknown"
-                        }
-                    />
+                    <ConditionState status={c.status} />
                     <span className="cond-type">{c.type}</span>
-                    <span>
+                    <span className={c.status === "True" ? "muted" : undefined}>
                         {c.reason}
                         {c.message ? `: ${c.message}` : ""}
                     </span>

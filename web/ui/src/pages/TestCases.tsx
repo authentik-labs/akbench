@@ -1,11 +1,14 @@
 import { api } from "../api";
 import { CodeEditor } from "../components/CodeEditor";
+import { Icon } from "../components/Icon";
 import { LogBreakdownSection } from "../components/LogBreakdown";
 import { MarketingReport } from "../components/MarketingReport";
+import { Menu } from "../components/Menu";
 import {
     MetricsGrid,
     PostgresCharts,
     ResourceCharts,
+    SharedLegend,
     TrendTable,
     WorkerCharts,
 } from "../components/MetricsChart";
@@ -21,6 +24,7 @@ import {
     burnStatus,
     TARGET_DETAIL_METRICS,
     TARGET_HEADLINE_METRICS,
+    TargetKey,
     TargetTable,
 } from "../components/Targets";
 import { toast } from "../components/Toast";
@@ -50,7 +54,6 @@ import {
     parseTimeRange,
     shortTag,
     SINCE_START,
-    summaryWindowNote,
     timeRangeSeconds,
     newestFirst,
 } from "../format";
@@ -133,6 +136,7 @@ async function setArchived(tc: TestCase, archived: boolean, reload: () => void) 
 }
 
 export function TestCasesPage() {
+    const [archived, setShowArchived] = useState(false);
     const testCases = useResource(() => api.testCases(), [], 5000, "TestCase");
 
     function deleteTestCase(tc: TestCase) {
@@ -181,29 +185,31 @@ export function TestCasesPage() {
                     {
                         label: "Name",
                         render: ({ tc, depth }) => (
-                            <span style={{ paddingLeft: `${depth * 1.5}rem` }}>
-                                {depth > 0 && <span className="muted">↳ </span>}
-                                <Link to={`/testcases/${tc.metadata.name}`}>
+                            <span className="row nowrap" style={{ paddingLeft: depth * 24 }}>
+                                <Link className="name" to={`/testcases/${tc.metadata.name}`}>
                                     {tc.metadata.name}
                                 </Link>
+                                {tc.metadata.labels?.[PULL_REQUEST_LABEL] && (
+                                    <PullRequestLink labels={tc.metadata.labels} />
+                                )}
                             </span>
                         ),
-                    },
-                    {
-                        label: "Pull request",
-                        render: ({ tc }) => <PullRequestLink labels={tc.metadata.labels} />,
                     },
                     // An archived test case's deployments are usually deleted.
                     ...(archived
                         ? []
                         : [
                               {
-                                  label: "Deployment",
+                                  label: "Targets",
                                   render: ({ tc }: { tc: TestCase }) =>
                                       isParent(tc) ? (
-                                          "-"
+                                          <span className="muted">
+                                              {(tc.spec.variants ?? [])
+                                                  .map((v) => v.name)
+                                                  .join(" vs ")}
+                                          </span>
                                       ) : (
-                                          <span className="row" style={{ gap: 4 }}>
+                                          <span className="nowrap">
                                               {testCaseDeployments(tc.spec).map((ref, i) => (
                                                   <span key={ref.name}>
                                                       {i > 0 && ", "}
@@ -227,9 +233,25 @@ export function TestCasesPage() {
                                 (tc.spec.template ?? "-")
                             ),
                     },
-                    { label: "Profile", render: ({ tc }) => <Badge value={tc.spec.profile} /> },
-                    { label: "VUs", render: ({ tc }) => tc.spec.vus },
-                    { label: "Created by", render: ({ tc }) => createdBy(tc.metadata) },
+                    {
+                        label: "Load",
+                        render: ({ tc }) => (
+                            <span className="nowrap">
+                                {tc.spec.profile} · {tc.spec.vus} VUs
+                            </span>
+                        ),
+                    },
+                    {
+                        label: "Created by",
+                        render: ({ tc }) =>
+                            tc.metadata.labels?.[PARENT_LABEL] ? (
+                                <span className="muted nowrap">
+                                    {tc.metadata.labels[PARENT_LABEL]}
+                                </span>
+                            ) : (
+                                createdBy(tc.metadata)
+                            ),
+                    },
                     {
                         label: "Status",
                         render: ({ tc }) => (
@@ -246,7 +268,7 @@ export function TestCasesPage() {
                         label: "",
                         className: "actions",
                         render: ({ tc }) => (
-                            <span className="row" style={{ justifyContent: "flex-end" }}>
+                            <span className="row nowrap end">
                                 {tc.spec.profile === "Quick" &&
                                     !tc.spec.archived &&
                                     !isParent(tc) && (
@@ -254,31 +276,35 @@ export function TestCasesPage() {
                                             className="small"
                                             onClick={() => void runNow(tc.metadata.name)}
                                         >
-                                            Run now
+                                            <Icon name="play" />
+                                            Run
                                         </button>
                                     )}
-                                <Link
-                                    className="button small"
-                                    to={`/testcases/${tc.metadata.name}/edit`}
-                                >
-                                    Edit
-                                </Link>
-                                <button
-                                    className="small"
-                                    onClick={() =>
-                                        void setArchived(tc, !tc.spec.archived, testCases.reload)
-                                    }
-                                >
-                                    {tc.spec.archived ? "Unarchive" : "Archive"}
-                                </button>
-                                {tc.spec.archived && (
+                                <Menu label={`Actions for ${tc.metadata.name}`}>
+                                    <Link to={`/testcases/${tc.metadata.name}/edit`}>Edit</Link>
                                     <button
-                                        className="small danger"
-                                        onClick={() => void deleteTestCase(tc)}
+                                        onClick={() =>
+                                            void setArchived(
+                                                tc,
+                                                !tc.spec.archived,
+                                                testCases.reload,
+                                            )
+                                        }
                                     >
-                                        Delete
+                                        {tc.spec.archived ? "Unarchive" : "Archive"}
                                     </button>
-                                )}
+                                    {tc.spec.archived && (
+                                        <>
+                                            <hr />
+                                            <button
+                                                className="danger"
+                                                onClick={() => void deleteTestCase(tc)}
+                                            >
+                                                Delete
+                                            </button>
+                                        </>
+                                    )}
+                                </Menu>
                             </span>
                         ),
                     },
@@ -290,29 +316,40 @@ export function TestCasesPage() {
     return (
         <Page
             title="Test cases"
-            subtitle="k6 load tests against one or more deployments. Burn runs until stopped; Quick runs once per test run."
             actions={
                 <>
                     <Link className="button primary" to="/testcases/new">
+                        <Icon name="add" />
                         New test case
                     </Link>
                 </>
             }
         >
             <Alert>{testCases.error}</Alert>
-            <Section id="active" title="Active">
-                {table(
-                    testCases.data?.filter((tc) => !tc.spec.archived),
-                    "No active test cases.",
-                )}
-            </Section>
-            <Section id="archived" title="Archived">
-                {table(
-                    testCases.data && newestFirst(testCases.data.filter((tc) => tc.spec.archived)),
-                    "No archived test cases.",
-                    true,
-                )}
-            </Section>
+            <div className="tabs" role="group" aria-label="Show">
+                {([false, true] as const).map((a) => (
+                    <button
+                        key={String(a)}
+                        type="button"
+                        className={archived === a ? "on" : undefined}
+                        aria-pressed={archived === a}
+                        onClick={() => setShowArchived(a)}
+                    >
+                        {a ? "Archived" : "Active"}
+                        <span className="count">
+                            {testCases.data?.filter((tc) => Boolean(tc.spec.archived) === a).length}
+                        </span>
+                    </button>
+                ))}
+            </div>
+            {table(
+                testCases.data &&
+                    (archived ? newestFirst : (x: TestCase[]) => x)(
+                        testCases.data.filter((tc) => Boolean(tc.spec.archived) === archived),
+                    ),
+                archived ? "No archived test cases." : "No active test cases.",
+                archived,
+            )}
         </Page>
     );
 }
@@ -695,25 +732,22 @@ const KINDS: { value: CreateKind; title: string; description: string }[] = [
     {
         value: "deployments",
         title: "Existing deployments",
-        description: "Drive one or more deployments you already have with a Burn or Quick test.",
+        description: "Load one or more deployments you already have.",
     },
     {
         value: "pr",
         title: "Compare a pull request",
-        description:
-            "Burn-test an authentik PR build against its base branch or a release, side by side, on deployments created for it.",
+        description: "A PR build against its base branch or a release.",
     },
     {
         value: "branch",
         title: "Compare a branch",
-        description:
-            "Burn-test an authentik branch build, e.g. main, against a stable release, side by side, on deployments created for it.",
+        description: "A branch build, such as main, against a stable release.",
     },
     {
         value: "config",
         title: "Compare a config option",
-        description:
-            "Burn-test one authentik build under different settings, side by side, on deployments created for it.",
+        description: "One build under different settings.",
     },
 ];
 
@@ -721,6 +755,7 @@ export function TestCaseCreatePage({ initialKind = "deployments" }: { initialKin
     const [kind, setKind] = useState(initialKind);
     const kindStep: WizardStep = {
         label: "Kind",
+        question: "What do you want to test?",
         body: (
             <div className="choice-cards" role="radiogroup" aria-label="Kind">
                 {KINDS.map((k) => (
@@ -770,7 +805,7 @@ export function TestCaseEditPage() {
 const FALLBACK_TIMELINE_RANGE = "6h";
 
 const SECTIONS = [
-    { id: "targets", label: "Targets & timeline" },
+    { id: "targets", label: "Overview" },
     { id: "tracing", label: "Tracing" },
     { id: "profiling", label: "Profiling" },
     { id: "logs", label: "Logs" },
@@ -779,6 +814,7 @@ const SECTIONS = [
     { id: "resources", label: "Resources" },
     { id: "status", label: "Status" },
 ];
+const ROLLING_OUT_SECTIONS = [SECTIONS.at(-1)!, ...SECTIONS.slice(0, -1)];
 
 export function TestCaseViewPage() {
     const { name = "" } = useParams();
@@ -941,6 +977,17 @@ function TestCaseLeafView({ testCase }: { testCase: ReturnType<typeof useResourc
     return (
         <Page
             title={name}
+            status={
+                tc && (
+                    <StatusBadge
+                        kind="testcase"
+                        name={name}
+                        namespace={tc.metadata.namespace}
+                        phase={tc.status?.phase}
+                        conditions={tc.status?.conditions}
+                    />
+                )
+            }
             subtitle={
                 tc && (
                     <>
@@ -971,236 +1018,230 @@ function TestCaseLeafView({ testCase }: { testCase: ReturnType<typeof useResourc
             }
             actions={
                 <>
-                    {tc && (
-                        <StatusBadge
-                            kind="testcase"
-                            name={name}
-                            namespace={tc.metadata.namespace}
-                            phase={tc.status?.phase}
-                            conditions={tc.status?.conditions}
-                        />
-                    )}
                     {profile === "Quick" && !tc?.spec.archived && (
                         <button className="primary" disabled={busy} onClick={() => void runNow()}>
                             {busy ? "Starting…" : "Run now"}
                         </button>
                     )}
+                    {tc && <button onClick={() => setReportOpen(true)}>Report</button>}
                     <Link className="button" to={`/testcases/${name}/edit`}>
-                        {profile === "Burn" ? "Change load or targets" : "Edit"}
+                        Edit
                     </Link>
                     {profile === "Burn" && !tc?.spec.archived && (
-                        <button className="danger" onClick={switchToQuick}>
-                            Stop burn
-                        </button>
+                        <button onClick={switchToQuick}>Stop burn</button>
                     )}
                     {tc && (
-                        <button
-                            onClick={() => void setArchived(tc, !tc.spec.archived, testCase.reload)}
-                        >
-                            {tc.spec.archived ? "Unarchive" : "Archive"}
-                        </button>
+                        <Menu label="More actions">
+                            <button
+                                onClick={() =>
+                                    void setArchived(tc, !tc.spec.archived, testCase.reload)
+                                }
+                            >
+                                {tc.spec.archived ? "Unarchive" : "Archive"}
+                            </button>
+                        </Menu>
                     )}
-                    {tc && <button onClick={() => setReportOpen(true)}>Report</button>}
                 </>
             }
         >
             <Alert>{testCase.error ?? actionError ?? summary.error}</Alert>
             <SectionNav
-                sections={rollingOut ? [SECTIONS.at(-1)!, ...SECTIONS.slice(0, -1)] : SECTIONS}
+                sections={rollingOut ? ROLLING_OUT_SECTIONS : SECTIONS}
+                end={
+                    <>
+                        {rows.length > 1 &&
+                            rows.map((r) => (
+                                <span className="legend-key" key={r.target}>
+                                    <TargetKey index={r.index} />
+                                    {r.deploymentName}
+                                </span>
+                            ))}
+                        {profile === "Burn" && (
+                            <TimeRangeSelect
+                                value={timelineRangeValue}
+                                sinceStartLabel={
+                                    burnStart !== undefined ? "Since burn start" : undefined
+                                }
+                                onChange={(v) =>
+                                    updateParams({
+                                        range: v === defaultTimelineRange ? undefined : v,
+                                    })
+                                }
+                            />
+                        )}
+                    </>
+                }
             />
             {rollingOut && statusSection}
 
-            <QueryErrors errors={summary.data?.errors} />
-            <RestartsWarning testids={[name]} period={summaryWindow} endSeconds={metricsEnd} />
-            <Section
-                id="targets"
-                title="Targets & timeline"
-                loading={summary.loading && summary.data !== undefined}
-                description={
-                    profile === "Quick"
-                        ? anchor
-                            ? `The last 5 minutes of the latest completed run (${new Date(anchor.endSeconds * 1000).toLocaleString()}).`
-                            : "Shows once a run has completed."
-                        : `Same script and load on each target. ${summaryWindowNote(timelineRange, burnEnd !== undefined)} Δ is relative to the baseline target.`
-                }
-                actions={
-                    profile === "Burn" && (
-                        <TimeRangeSelect
-                            value={timelineRangeValue}
-                            sinceStartLabel={
-                                burnStart !== undefined ? "Since burn start" : undefined
-                            }
-                            onChange={(v) =>
-                                updateParams({ range: v === defaultTimelineRange ? undefined : v })
-                            }
-                        />
-                    )
-                }
-            >
-                {!tc ? (
-                    !testCase.error && <Loading />
-                ) : rows.length === 0 ? (
-                    <Empty>
-                        This test case has no target deployments - edit it to pick at least one.
-                    </Empty>
-                ) : (
-                    <>
-                        <TargetTable
-                            rows={rows}
-                            metrics={summary.data?.metrics ?? []}
-                            metricKeys={TARGET_HEADLINE_METRICS}
-                            loading={summary.loading && !summary.data}
-                            baseline={baseline}
-                            onBaseline={(target) => void saveBaseline(target)}
-                            actions={(row) => {
-                                const cluster =
-                                    tc?.spec.runnerClusterRef?.name ??
-                                    row.deployment?.spec.clusterRef?.name;
-                                return (
-                                    row.burnWorkload &&
-                                    tc?.metadata.namespace && (
-                                        <Link
-                                            className="button small"
-                                            to={shellLinkForCluster(
-                                                cluster,
-                                                `kubectl logs -n ${tc.metadata.namespace} deploy/${row.burnWorkload} -f --tail=200`,
-                                                tc.metadata.namespace,
-                                            )}
-                                        >
-                                            k6 logs
-                                        </Link>
-                                    )
-                                );
-                            }}
-                        />
-                        <details>
-                            <summary>CPU per transaction and errors</summary>
+            <SharedLegend.Provider value={rows.length > 1}>
+                <QueryErrors errors={summary.data?.errors} />
+                <RestartsWarning testids={[name]} period={summaryWindow} endSeconds={metricsEnd} />
+                <Section
+                    id="targets"
+                    hideTitle={profile !== "Quick"}
+                    title="Overview"
+                    loading={summary.loading && summary.data !== undefined}
+                    description={
+                        profile === "Quick"
+                            ? anchor
+                                ? `The last 5 minutes of the latest completed run (${new Date(anchor.endSeconds * 1000).toLocaleString()}).`
+                                : "Shows once a run has completed."
+                            : undefined
+                    }
+                >
+                    {!tc ? (
+                        !testCase.error && <Loading />
+                    ) : rows.length === 0 ? (
+                        <Empty>
+                            This test case has no target deployments - edit it to pick at least one.
+                        </Empty>
+                    ) : (
+                        <>
                             <TargetTable
                                 rows={rows}
                                 metrics={summary.data?.metrics ?? []}
-                                metricKeys={TARGET_DETAIL_METRICS}
+                                metricKeys={TARGET_HEADLINE_METRICS}
                                 loading={summary.loading && !summary.data}
                                 baseline={baseline}
-                                compact
+                                onBaseline={(target) => void saveBaseline(target)}
+                                actions={(row) => {
+                                    const cluster =
+                                        tc?.spec.runnerClusterRef?.name ??
+                                        row.deployment?.spec.clusterRef?.name;
+                                    return (
+                                        row.burnWorkload &&
+                                        tc?.metadata.namespace && (
+                                            <Link
+                                                to={shellLinkForCluster(
+                                                    cluster,
+                                                    `kubectl logs -n ${tc.metadata.namespace} deploy/${row.burnWorkload} -f --tail=200`,
+                                                    tc.metadata.namespace,
+                                                )}
+                                            >
+                                                Open k6 logs in shell
+                                            </Link>
+                                        )
+                                    );
+                                }}
                             />
-                        </details>
-                    </>
-                )}
+                            <details>
+                                <summary>CPU per transaction and errors</summary>
+                                <TargetTable
+                                    rows={rows}
+                                    metrics={summary.data?.metrics ?? []}
+                                    metricKeys={TARGET_DETAIL_METRICS}
+                                    loading={summary.loading && !summary.data}
+                                    baseline={baseline}
+                                    compact
+                                />
+                            </details>
+                        </>
+                    )}
 
-                {profile === "Quick" && (
-                    <>
-                        <h3>Runs</h3>
-                        <Table
-                            rows={runs.data && sortedRuns.slice(0, 10)}
-                            rowKey={(r) => r.metadata.name}
-                            empty="No runs yet."
-                            columns={[
-                                {
-                                    label: "Run",
-                                    render: (r) => (
-                                        <Link to={`/testruns/${r.metadata.name}`}>
-                                            {r.metadata.name}
-                                        </Link>
-                                    ),
-                                },
-                                {
-                                    label: "Target",
-                                    render: (r) =>
-                                        testRunDeployment(r) ?? <span className="muted">-</span>,
-                                },
-                                {
-                                    label: "Phase",
-                                    render: (r) => <Badge value={r.status?.phase ?? "Pending"} />,
-                                },
-                                {
-                                    label: "Started",
-                                    render: (r) =>
-                                        formatTimestamp(
-                                            r.status?.startTime ?? r.metadata.creationTimestamp,
+                    {profile === "Quick" && (
+                        <>
+                            <h3>Runs</h3>
+                            <Table
+                                rows={runs.data && sortedRuns.slice(0, 10)}
+                                rowKey={(r) => r.metadata.name}
+                                empty="No runs yet."
+                                columns={[
+                                    {
+                                        label: "Run",
+                                        render: (r) => (
+                                            <Link to={`/testruns/${r.metadata.name}`}>
+                                                {r.metadata.name}
+                                            </Link>
                                         ),
-                                },
-                                {
-                                    label: "Completed",
-                                    render: (r) => formatTimestamp(r.status?.completionTime),
-                                },
-                            ]}
-                        />
-                    </>
-                )}
+                                    },
+                                    {
+                                        label: "Target",
+                                        render: (r) =>
+                                            testRunDeployment(r) ?? (
+                                                <span className="muted">-</span>
+                                            ),
+                                    },
+                                    {
+                                        label: "Phase",
+                                        render: (r) => (
+                                            <Badge value={r.status?.phase ?? "Pending"} />
+                                        ),
+                                    },
+                                    {
+                                        label: "Started",
+                                        render: (r) =>
+                                            formatTimestamp(
+                                                r.status?.startTime ?? r.metadata.creationTimestamp,
+                                            ),
+                                    },
+                                    {
+                                        label: "Completed",
+                                        render: (r) => formatTimestamp(r.status?.completionTime),
+                                    },
+                                ]}
+                            />
+                        </>
+                    )}
 
-                <div className="sub-head">
-                    <div>
-                        <h3>Timeline</h3>
-                        <div className="muted">
-                            One line per target, colored as in the table above.
-                        </div>
-                    </div>
-                </div>
-                {profile === "Quick" && !anchor && (runs.data?.length ?? 0) > 0 && (
-                    <Alert kind="info">
-                        Latest run is still in progress - metrics will show once it completes.
-                    </Alert>
-                )}
-                {profile === "Burn" && (
-                    <TrendTable
+                    {profile === "Quick" && !anchor && (runs.data?.length ?? 0) > 0 && (
+                        <Alert kind="info">
+                            Latest run is still in progress - metrics will show once it completes.
+                        </Alert>
+                    )}
+                    {profile === "Burn" && (
+                        <TrendTable
+                            testids={[name]}
+                            endSeconds={metricsEnd}
+                            rangeSeconds={timelineRange}
+                        />
+                    )}
+                    <MetricsGrid
                         testids={[name]}
                         endSeconds={metricsEnd}
-                        rangeSeconds={timelineRange}
+                        rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
                     />
-                )}
-                <MetricsGrid
-                    testids={[name]}
-                    endSeconds={metricsEnd}
-                    rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
-                />
-            </Section>
+                </Section>
 
-            {tc && <TraceBreakdownSection testid={name} rows={rows} baseline={baseline} />}
-            {tc && <ProfileBreakdownSection testid={name} rows={rows} baseline={baseline} />}
-            {tc && <LogBreakdownSection testid={name} rows={rows} baseline={baseline} />}
+                {tc && <TraceBreakdownSection testid={name} rows={rows} baseline={baseline} />}
+                {tc && <ProfileBreakdownSection testid={name} rows={rows} baseline={baseline} />}
+                {tc && <LogBreakdownSection testid={name} rows={rows} baseline={baseline} />}
 
-            <Section
-                id="worker"
-                title="Worker"
-                description="Every target's authentik worker: background tasks, queue, failures and database queries over the timeline's range."
-            >
-                <WorkerCharts
-                    deployments={rows.map((r) => r.deploymentName)}
-                    baseline={rows.find((r) => r.target === baseline)?.deploymentName}
-                    endSeconds={metricsEnd}
-                    rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
-                />
-            </Section>
+                <Section id="worker" title="Worker">
+                    <WorkerCharts
+                        deployments={rows.map((r) => r.deploymentName)}
+                        baseline={rows.find((r) => r.target === baseline)?.deploymentName}
+                        endSeconds={metricsEnd}
+                        rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
+                    />
+                </Section>
 
-            <Section
-                id="postgres"
-                title="Postgres"
-                description="Every target's postgres (external ones aren't monitored): CPU, memory, disk usage and disk IO over the timeline's range."
-            >
-                <PostgresCharts
-                    deployments={rows
-                        .filter(
-                            (r) => r.deployment && r.deployment.spec.postgres.mode !== "External",
-                        )
-                        .map((r) => r.deploymentName)}
-                    endSeconds={metricsEnd}
-                    rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
-                />
-            </Section>
+                <Section
+                    id="postgres"
+                    title="Postgres"
+                    description="External databases aren't monitored."
+                >
+                    <PostgresCharts
+                        deployments={rows
+                            .filter(
+                                (r) =>
+                                    r.deployment && r.deployment.spec.postgres.mode !== "External",
+                            )
+                            .map((r) => r.deploymentName)}
+                        endSeconds={metricsEnd}
+                        rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
+                    />
+                </Section>
 
-            <Section
-                id="resources"
-                title="Resources"
-                description="CPU and memory of each target's server and worker pods over the timeline's range."
-            >
-                <ResourceCharts
-                    testids={[name]}
-                    baseline={baseline}
-                    endSeconds={metricsEnd}
-                    rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
-                />
-            </Section>
-
+                <Section id="resources" title="Resources">
+                    <ResourceCharts
+                        testids={[name]}
+                        baseline={baseline}
+                        endSeconds={metricsEnd}
+                        rangeSeconds={profile === "Quick" ? anchor?.rangeSeconds : timelineRange}
+                    />
+                </Section>
+            </SharedLegend.Provider>
             {!rollingOut && statusSection}
             {reportOpen && tc && (
                 <MarketingReport

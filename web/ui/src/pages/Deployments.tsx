@@ -1,11 +1,14 @@
-import { api } from "../api";
+import { api, MANAGEMENT_CLUSTER } from "../api";
 import { ActivityLog } from "../components/ActivityLog";
 import { CodeEditor } from "../components/CodeEditor";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { MetricsGrid, PostgresCharts, WorkerCharts } from "../components/MetricsChart";
 import { ObjectYaml } from "../components/ObjectYaml";
 import { NodePlacement } from "../components/Placement";
 import { PullRequestLink } from "../components/PullRequestLink";
 import { Rollout } from "../components/Rollout";
+import { ShellCommand, ShellLinks } from "../components/ShellLinks";
 import { ConditionList, StatusBadge } from "../components/Status";
 import { toast } from "../components/Toast";
 import {
@@ -15,6 +18,8 @@ import {
     errorMessage,
     Field,
     Page,
+    Section,
+    SectionNav,
     Table,
     TimeRangeSelect,
 } from "../components/ui";
@@ -22,6 +27,7 @@ import {
     createdBy,
     earliestBurnStart,
     parseTimeRange,
+    shortTag,
     targetNameOf,
     timeRangeSeconds,
 } from "../format";
@@ -32,10 +38,11 @@ import {
     k8sNameSegment,
     PULL_REQUEST_LABEL,
 } from "../github";
-import { psqlCommand, shellLinkForCluster } from "../shell/links";
+import { psqlCommand } from "../shell/links";
 import {
     AuthentikDeployment,
     AuthentikDeploymentSpec,
+    PARENT_LABEL,
     PlacementMode,
     PostgresMode,
     testCaseDeployments,
@@ -51,9 +58,9 @@ export function DeploymentsPage() {
     return (
         <Page
             title="Deployments"
-            subtitle="authentik installs to benchmark."
             actions={
                 <Link className="button primary" to="/deployments/new">
+                    <Icon name="add" />
                     New deployment
                 </Link>
             }
@@ -67,22 +74,50 @@ export function DeploymentsPage() {
                     {
                         label: "Name",
                         render: (d) => (
-                            <Link to={`/deployments/${d.metadata.name}`}>{d.metadata.name}</Link>
+                            <span className="row">
+                                <Link className="name" to={`/deployments/${d.metadata.name}`}>
+                                    {d.metadata.name}
+                                </Link>
+                                {d.metadata.labels?.[PULL_REQUEST_LABEL] && (
+                                    <PullRequestLink labels={d.metadata.labels} />
+                                )}
+                            </span>
                         ),
                     },
-                    { label: "Target", render: (d) => d.spec.targetName || d.metadata.name },
-                    { label: "Cluster", render: (d) => d.spec.clusterRef?.name ?? "management" },
-                    { label: "Namespace", render: (d) => <code>{d.spec.namespace}</code> },
+                    {
+                        label: "Version",
+                        render: (d) =>
+                            d.spec.authentik?.tag ? (
+                                <span className="mono" title={d.spec.authentik.tag}>
+                                    {shortTag(d.spec.authentik.tag)}
+                                </span>
+                            ) : (
+                                <span className="muted">Chart default</span>
+                            ),
+                    },
+                    {
+                        label: "Cluster",
+                        render: (d) => (
+                            <span className="nowrap">
+                                {d.spec.clusterRef?.name ?? "management"}
+                            </span>
+                        ),
+                    },
                     { label: "Postgres", render: (d) => d.spec.postgres.mode },
                     {
-                        label: "Replicas",
-                        render: (d) =>
-                            `${d.spec.server.replicas} server / ${d.spec.worker.replicas} worker`,
+                        label: "Server / worker",
+                        render: (d) => `${d.spec.server.replicas} / ${d.spec.worker.replicas}`,
                     },
-                    { label: "Created by", render: (d) => createdBy(d.metadata) },
                     {
-                        label: "Pull request",
-                        render: (d) => <PullRequestLink labels={d.metadata.labels} />,
+                        label: "Created by",
+                        render: (d) =>
+                            d.metadata.labels?.[PARENT_LABEL] ? (
+                                <span className="muted nowrap">
+                                    {d.metadata.labels[PARENT_LABEL]}
+                                </span>
+                            ) : (
+                                createdBy(d.metadata)
+                            ),
                     },
                     {
                         label: "Status",
@@ -100,30 +135,25 @@ export function DeploymentsPage() {
                         label: "",
                         className: "actions",
                         render: (d) => (
-                            <span className="row" style={{ justifyContent: "flex-end" }}>
+                            <Menu label={`Actions for ${d.metadata.name}`}>
+                                <Link to={`/deployments/${d.metadata.name}/edit`}>Edit</Link>
+                                <Link to={duplicateLink(d.metadata.name)}>Duplicate</Link>
                                 <button
-                                    className="small"
-                                    title="Nudge the operator into reconciling this deployment right now, instead of waiting for its next naturally-triggered update."
+                                    title="Apply this deployment again now instead of waiting for the next update."
                                     onClick={() =>
                                         void api
                                             .kickDeployment(d.metadata.name)
-                                            .then(() => toast.success(`Kicked ${d.metadata.name}`))
+                                            .then(() =>
+                                                toast.success(`Reconciling ${d.metadata.name}`),
+                                            )
                                             .catch((err) => toast.error(errorMessage(err)))
                                     }
                                 >
-                                    Kick
+                                    Reconcile now
                                 </button>
-                                <Link
-                                    className="button small"
-                                    to={`/deployments/${d.metadata.name}/edit`}
-                                >
-                                    Edit
-                                </Link>
-                                <Link className="button small" to={duplicateLink(d.metadata.name)}>
-                                    Duplicate
-                                </Link>
+                                <hr />
                                 <button
-                                    className="small danger"
+                                    className="danger"
                                     onClick={() =>
                                         void confirmAndRun(
                                             {
@@ -140,7 +170,7 @@ export function DeploymentsPage() {
                                 >
                                     Delete
                                 </button>
-                            </span>
+                            </Menu>
                         ),
                     },
                 ]}
@@ -914,6 +944,46 @@ export function DeploymentEditPage() {
 
 const DEFAULT_METRICS_RANGE = "15m";
 
+const VIEW_SECTIONS = [
+    { id: "status", label: "Status" },
+    { id: "placement", label: "Placement" },
+    { id: "worker", label: "Worker" },
+    { id: "postgres", label: "Postgres" },
+    { id: "tests", label: "Tests" },
+];
+// An external database isn't monitored, so it has no charts.
+const VIEW_SECTIONS_EXTERNAL_DB = VIEW_SECTIONS.filter((s) => s.id !== "postgres");
+
+/** shellCommands are the kubectl shortcuts for a deployment's own pods. */
+function shellCommands(name: string, d: AuthentikDeployment): ShellCommand[] {
+    const ns = d.spec.namespace;
+    return [
+        { label: "Pods", command: `kubectl get pods -n ${ns} -o wide` },
+        {
+            label: "Server logs",
+            command: `kubectl logs -n ${ns} -l app.kubernetes.io/instance=${name},app.kubernetes.io/component=server --prefix -f --tail=200`,
+        },
+        {
+            label: "Worker logs",
+            command: `kubectl logs -n ${ns} deploy/${name}-authentik-worker -f --tail=200`,
+        },
+        { label: "Events", command: `kubectl get events -n ${ns} --sort-by=.lastTimestamp` },
+        ...(d.spec.postgres.mode === "Embedded"
+            ? [
+                  {
+                      label: "Postgres",
+                      command: `kubectl describe statefulset -n ${ns} ${name}-postgresql`,
+                  },
+              ]
+            : []),
+        {
+            label: "psql",
+            command: psqlCommand(name, ns ?? "", d.spec),
+            title: "A psql session on this deployment's database",
+        },
+    ];
+}
+
 /**
  * The deployment's view: its status, shell hand-offs for its pods on
  * whichever cluster it runs on, and metrics for every TestCase pointed at it.
@@ -943,33 +1013,37 @@ export function DeploymentViewPage() {
         }
         setParams(next, { replace: true });
     };
-    const [kicking, setKicking] = useState(false);
 
     const d = deployment.data;
     const resetting = !!d?.metadata.annotations?.["bench.goauthentik.io/reset-requested-at"];
     const cluster = d?.spec.clusterRef?.name;
     const ns = d?.spec.namespace;
-
-    const kick = async () => {
-        setKicking(true);
-        try {
-            await api.kickDeployment(name);
-            deployment.reload();
-            toast.success(`Kicked ${name}`);
-        } catch (err) {
-            toast.error(errorMessage(err));
-        } finally {
-            setKicking(false);
-        }
-    };
+    const tag = d?.spec.authentik?.tag;
+    const monitored = d !== undefined && d.spec.postgres.mode !== "External";
+    const rangeSeconds = timeRangeSeconds(range, burnStart);
 
     return (
         <Page
             title={name}
+            status={
+                d && (
+                    <StatusBadge
+                        kind="authentikdeployment"
+                        name={name}
+                        namespace={d.metadata.namespace}
+                        phase={d.status?.phase}
+                        conditions={d.status?.conditions}
+                    />
+                )
+            }
             subtitle={
                 d && (
                     <>
-                        AuthentikDeployment on {cluster ?? "the management cluster"}, namespace {ns}
+                        <span title={tag}>{tag ? shortTag(tag) : "Chart default version"}</span> on{" "}
+                        <Link to={`/clusters/${cluster ?? MANAGEMENT_CLUSTER}`}>
+                            {cluster ?? MANAGEMENT_CLUSTER}
+                        </Link>{" "}
+                        · namespace {ns}
                         {d.metadata.labels?.[PULL_REQUEST_LABEL] && (
                             <>
                                 {" · "}
@@ -980,183 +1054,120 @@ export function DeploymentViewPage() {
                 )
             }
             actions={
-                <>
-                    <button
-                        className="button"
-                        disabled={kicking}
-                        title="Nudge the operator into reconciling this deployment right now, instead of waiting for its next naturally-triggered update."
-                        onClick={() => void kick()}
-                    >
-                        {kicking ? "Kicking…" : "Kick"}
-                    </button>
-                    {d && d.spec.postgres.mode !== "External" && (
-                        <button
-                            className="button danger"
-                            disabled={resetting}
-                            title="Uninstall authentik, delete its database volumes and reinstall from an empty database, re-applying the fixtures and test-client blueprints."
-                            onClick={() =>
-                                void confirmAndRun(
-                                    {
-                                        title: "Reset deployment",
-                                        message: `Reset deployment "${name}"? This uninstalls authentik, permanently deletes its database and reinstalls it from scratch with the seed blueprints.`,
-                                        confirmLabel: "Reset",
-                                        danger: true,
-                                    },
-                                    () => api.resetDeployment(name),
-                                    deployment.reload,
-                                    `Resetting ${name}`,
-                                )
-                            }
-                        >
-                            {resetting ? "Resetting…" : "Reset"}
-                        </button>
-                    )}
-                    <Link className="button" to={`/deployments/${name}/edit`}>
-                        Edit
-                    </Link>
-                    <Link className="button" to={duplicateLink(name)}>
-                        Duplicate
-                    </Link>
-                </>
+                d && (
+                    <>
+                        <Link className="button" to={`/deployments/${name}/edit`}>
+                            Edit
+                        </Link>
+                        <Menu label={`More actions for ${name}`}>
+                            <Link to={duplicateLink(name)}>Duplicate</Link>
+                            <button
+                                title="Apply this deployment again now instead of waiting for the next update."
+                                onClick={() =>
+                                    void api
+                                        .kickDeployment(name)
+                                        .then(() => {
+                                            deployment.reload();
+                                            toast.success(`Reconciling ${name}`);
+                                        })
+                                        .catch((err) => toast.error(errorMessage(err)))
+                                }
+                            >
+                                Reconcile now
+                            </button>
+                            {monitored && (
+                                <>
+                                    <hr />
+                                    <button
+                                        className="danger"
+                                        disabled={resetting}
+                                        title="Uninstall authentik, delete its database volumes and reinstall from an empty database, re-applying the fixtures and test-client blueprints."
+                                        onClick={() =>
+                                            void confirmAndRun(
+                                                {
+                                                    title: "Reset deployment",
+                                                    message: `Reset deployment "${name}"? This uninstalls authentik, permanently deletes its database and reinstalls it from scratch with the seed blueprints.`,
+                                                    confirmLabel: "Reset",
+                                                    danger: true,
+                                                },
+                                                () => api.resetDeployment(name),
+                                                deployment.reload,
+                                                `Resetting ${name}`,
+                                            )
+                                        }
+                                    >
+                                        {resetting ? "Resetting…" : "Reset"}
+                                    </button>
+                                </>
+                            )}
+                        </Menu>
+                    </>
+                )
             }
         >
             <Alert>{deployment.error}</Alert>
             {d && (
                 <>
-                    <div className="panel">
-                        <div className="row" style={{ marginBottom: 8 }}>
-                            <StatusBadge
-                                kind="authentikdeployment"
-                                name={name}
-                                namespace={d.metadata.namespace}
-                                phase={d.status?.phase}
-                                conditions={d.status?.conditions}
+                    <SectionNav
+                        sections={monitored ? VIEW_SECTIONS : VIEW_SECTIONS_EXTERNAL_DB}
+                        end={
+                            <TimeRangeSelect
+                                value={range}
+                                sinceStartLabel={
+                                    burnStart !== undefined ? "Since burn start" : undefined
+                                }
+                                onChange={setRange}
                             />
-                            {d.status?.serviceEndpoint && (
-                                <span className="muted">
-                                    Service: <code>{d.status.serviceEndpoint}</code>
-                                </span>
-                            )}
-                        </div>
+                        }
+                    />
+
+                    <Section id="status" title="Status">
+                        <ShellLinks
+                            cluster={cluster}
+                            namespace={ns}
+                            commands={shellCommands(name, d)}
+                        />
                         <ConditionList conditions={d.status?.conditions} />
-                        <ActivityLog path="deployments" name={name} />
-                        <Rollout deployments={[d]} />
-                    </div>
-
-                    <h2>On the cluster</h2>
-                    <div className="row">
-                        <Link
-                            className="button"
-                            to={shellLinkForCluster(
-                                cluster,
-                                `kubectl get pods -n ${ns} -o wide`,
-                                ns,
-                            )}
-                        >
-                            Pods
-                        </Link>
-                        <Link
-                            className="button"
-                            to={shellLinkForCluster(
-                                cluster,
-                                `kubectl logs -n ${ns} -l app.kubernetes.io/instance=${name},app.kubernetes.io/component=server --prefix -f --tail=200`,
-                                ns,
-                            )}
-                        >
-                            Server logs
-                        </Link>
-                        <Link
-                            className="button"
-                            to={shellLinkForCluster(
-                                cluster,
-                                `kubectl logs -n ${ns} deploy/${name}-authentik-worker -f --tail=200`,
-                                ns,
-                            )}
-                        >
-                            Worker logs
-                        </Link>
-                        <Link
-                            className="button"
-                            to={shellLinkForCluster(
-                                cluster,
-                                `kubectl get events -n ${ns} --sort-by=.lastTimestamp`,
-                                ns,
-                            )}
-                        >
-                            Events
-                        </Link>
-                        {d.spec.postgres.mode === "Embedded" && (
-                            <Link
-                                className="button"
-                                to={shellLinkForCluster(
-                                    cluster,
-                                    `kubectl describe statefulset -n ${ns} ${name}-postgresql`,
-                                    ns,
-                                )}
-                            >
-                                Postgres
-                            </Link>
+                        {d.status?.serviceEndpoint && (
+                            <p className="muted">
+                                Service <code>{d.status.serviceEndpoint}</code>
+                            </p>
                         )}
-                        <Link
-                            className="button"
-                            title="Open the shell with a psql session on this deployment's database ready to run."
-                            to={shellLinkForCluster(
-                                cluster,
-                                psqlCommand(name, ns ?? "", d.spec),
-                                ns,
-                            )}
-                        >
-                            psql
-                        </Link>
-                    </div>
+                        <Rollout deployments={[d]} />
+                        <ActivityLog path="deployments" name={name} />
+                    </Section>
 
-                    <h2>Node placement</h2>
-                    <NodePlacement deployment={name} />
+                    <Section id="placement" title="Node placement">
+                        <NodePlacement deployment={name} />
+                    </Section>
+
+                    <Section id="worker" title="Worker">
+                        <WorkerCharts deployments={[name]} rangeSeconds={rangeSeconds} />
+                    </Section>
+
+                    {monitored && (
+                        <Section id="postgres" title="Postgres">
+                            <PostgresCharts deployments={[name]} rangeSeconds={rangeSeconds} />
+                        </Section>
+                    )}
+
+                    <Section id="tests" title="Tests">
+                        {testids.length === 0 ? (
+                            <Empty>No test cases use this deployment yet.</Empty>
+                        ) : (
+                            // Test cases can drive other deployments too (e.g. a PR
+                            // comparison): chart only this deployment's own target.
+                            <MetricsGrid
+                                testids={testids}
+                                targets={[targetNameOf(d)]}
+                                rangeSeconds={rangeSeconds}
+                            />
+                        )}
+                    </Section>
+
+                    <ObjectYaml object={d} />
                 </>
             )}
-
-            <div className="section-head">
-                <h2>Metrics</h2>
-                <TimeRangeSelect
-                    value={range}
-                    sinceStartLabel={burnStart !== undefined ? "Since burn start" : undefined}
-                    onChange={setRange}
-                />
-            </div>
-            {d && (
-                <>
-                    <h3>Worker</h3>
-                    <WorkerCharts
-                        deployments={[name]}
-                        rangeSeconds={timeRangeSeconds(range, burnStart)}
-                    />
-                </>
-            )}
-            {d && d.spec.postgres.mode !== "External" && (
-                <>
-                    <h3>Postgres</h3>
-                    <PostgresCharts
-                        deployments={[name]}
-                        rangeSeconds={timeRangeSeconds(range, burnStart)}
-                    />
-                </>
-            )}
-            {d && <h3>Tests</h3>}
-            {testids.length === 0 ? (
-                <Empty>No test cases reference this deployment yet.</Empty>
-            ) : (
-                // Test cases can drive other deployments too (e.g. a PR comparison):
-                // chart only this deployment's own target.
-                d && (
-                    <MetricsGrid
-                        testids={testids}
-                        targets={[targetNameOf(d)]}
-                        rangeSeconds={timeRangeSeconds(range, burnStart)}
-                    />
-                )
-            )}
-
-            <ObjectYaml object={d} />
         </Page>
     );
 }

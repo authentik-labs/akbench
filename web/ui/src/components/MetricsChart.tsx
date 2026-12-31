@@ -21,7 +21,7 @@ import {
 import { useResource } from "../useResource";
 import { queryErrorNotes } from "./QueryErrors";
 import { Delta } from "./Targets";
-import { Column, Table } from "./ui";
+import { Alert, Column, Table } from "./ui";
 
 import {
     Chart as ChartJS,
@@ -36,7 +36,7 @@ import {
 // One metric over time, one line per test, from /metrics/range or
 // /metrics/resources. Natively rendered (Chart.js via react-chartjs-2) - no
 // Grafana iframe.
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import { Line } from "react-chartjs-2";
 
 ChartJS.register(LinearScale, PointElement, LineElement, ChartJSLegend, ChartJSTooltip);
@@ -139,7 +139,7 @@ export function rangeChartOptions(
     theme: ChartTheme,
     window?: ChartWindow,
 ): ChartOptions<"line"> {
-    const font = { family: theme.font, size: 11 };
+    const font = { family: theme.font, size: 12 };
     // Past a day, a bare time of day no longer says which day it is.
     const withDate = !!window && window.end - window.start > 86400;
     return {
@@ -157,9 +157,10 @@ export function rangeChartOptions(
                     callback: (v) => formatTime(v as number, withDate),
                     color: theme.muted,
                     font,
-                    maxTicksLimit: 8,
+                    maxTicksLimit: 5,
+                    maxRotation: 0,
                 },
-                grid: { color: theme.border },
+                grid: { display: false },
                 border: { color: theme.border },
             },
             y: {
@@ -167,12 +168,14 @@ export function rangeChartOptions(
                 // Ratios capped at 100%; everything else auto-scales.
                 max: unit === "ratio" ? 1 : undefined,
                 ticks: {
-                    callback: (v) => formatMetricValue(v as number, unit),
+                    callback: (v) =>
+                        v === 0 ? "0" : formatMetricValue(v as number, unit).replace(/\.0+$/, ""),
+                    maxTicksLimit: 5,
                     color: theme.muted,
                     font,
                 },
-                grid: { color: theme.border },
-                border: { color: theme.border },
+                grid: { color: theme.dark ? "#2b2d31" : "#ececec" },
+                border: { display: false },
             },
         },
         plugins: {
@@ -204,7 +207,7 @@ export function rangeChartOptions(
         },
         elements: {
             point: { radius: 0, hoverRadius: 3 },
-            line: { tension: 0.25, borderWidth: 2 },
+            line: { tension: 0.25, borderWidth: 1.5 },
         },
     };
 }
@@ -352,6 +355,9 @@ export function MetricsGrid({
     );
 }
 
+/** SharedLegend is true where the page already names each line's color. */
+export const SharedLegend = createContext(false);
+
 /** ChartPanel is one titled line chart, or a placeholder without data. */
 function ChartPanel({
     title,
@@ -371,16 +377,18 @@ function ChartPanel({
     height: number;
 }) {
     const hasData = datasets.some((d) => d.data.length > 0);
+    const shared = useContext(SharedLegend);
+    const legend = datasets.length > 1 && !shared;
     const options = useMemo(
-        () => rangeChartOptions(unit, datasets.length > 1, theme, window),
-        [unit, datasets.length, theme, window],
+        () => rangeChartOptions(unit, legend, theme, window),
+        [unit, legend, theme, window],
     );
     return (
         <div className="panel">
             <h3>{title}</h3>
-            {error && <div className="alert error">{error}</div>}
+            <Alert>{error}</Alert>
             {!hasData ? (
-                <div className="muted" style={{ height, display: "grid", placeItems: "center" }}>
+                <div className="chart-empty" style={{ height }}>
                     No data in this window yet.
                 </div>
             ) : (
@@ -424,15 +432,11 @@ function AverageTable({
     }
     const base = rows.find((r) => r.key === baseline) ?? rows[0];
     return (
-        <div
-            className="panel table-scroll"
-            style={{ marginBottom: "var(--ak-global--spacer--md)" }}
-        >
-            <h3>Averages over the window</h3>
+        <div className="table-scroll">
             <table className="table">
                 <thead>
                     <tr>
-                        <th />
+                        <th>Average over the window</th>
                         {columns.map((c) => (
                             <th key={c.label} className="num">
                                 {c.label}
@@ -446,13 +450,13 @@ function AverageTable({
                             <td>
                                 {row.label}
                                 {rows.length > 1 && row === base && (
-                                    <span className="muted"> (baseline)</span>
+                                    <span className="muted"> Baseline</span>
                                 )}
                             </td>
                             {columns.map((c, i) => (
-                                <td key={c.label} className="mono num">
+                                <td key={c.label} className="num">
                                     {formatMetricValue(row.values[i], c.unit)}
-                                    {rows.length > 1 && row !== base && (
+                                    {row !== base && row.values[i] !== undefined && (
                                         <>
                                             {" "}
                                             <Delta
@@ -557,7 +561,7 @@ export function ResourceCharts({
     }));
     return (
         <>
-            {error && <div className="alert error">{error}</div>}
+            <Alert>{error}</Alert>
             <AverageTable
                 columns={charts.map((c) => ({ label: c.title, unit: c.unit, better: "lower" }))}
                 rows={rows}
@@ -659,15 +663,10 @@ export function TrendTable({
         }),
     );
     return (
-        <div
-            className="panel table-scroll"
-            style={{ marginBottom: "var(--ak-global--spacer--md)" }}
-        >
+        <div className="table-scroll">
             <details>
-                <summary style={{ margin: 0 }}>
-                    <h3 style={{ display: "inline" }}>Trend over the window</h3>
-                </summary>
-                {error && <div className="alert error">{error}</div>}
+                <summary>Trend over the window</summary>
+                <Alert>{error}</Alert>
                 {partial.length > 0 && <div className="alert error">{partial.join("; ")}</div>}
                 <table className="table">
                     <thead>
@@ -688,11 +687,11 @@ export function TrendTable({
                                 <td>{row.label}</td>
                                 {multi && <td>{row.target}</td>}
                                 {row.values.map((v, i) => (
-                                    <td key={i} className="mono num">
+                                    <td key={i} className="num">
                                         {formatMetricValue(v, row.unit)}
                                     </td>
                                 ))}
-                                <td className="mono num">
+                                <td className="num">
                                     <Delta
                                         value={relativeDelta(
                                             row.values.at(-1),
@@ -860,7 +859,7 @@ export function PostgresCharts({
     }
     return (
         <>
-            {error && <div className="alert error">{error}</div>}
+            <Alert>{error}</Alert>
             <div className="grid2">
                 {charts.map((c) => (
                     <ChartPanel
@@ -987,7 +986,7 @@ export function WorkerCharts({
     }));
     return (
         <>
-            {error && <div className="alert error">{error}</div>}
+            <Alert>{error}</Alert>
             <AverageTable
                 columns={WORKER_AVERAGES.map((a) => ({
                     label: a.label,
@@ -1063,30 +1062,31 @@ function WorkerActorTable({
             // increase() extrapolates, so counts come back fractional.
             {
                 label: `Tasks${suffix(d)}`,
+                className: "num",
                 render: (r) => formatCount(r.byDeployment[i]?.tasks),
             },
             {
                 label: `p95${suffix(d)}`,
+                className: "num",
                 render: (r) => formatMetricValue(r.byDeployment[i]?.p95, "s"),
             },
             {
                 label: `Errors${suffix(d)}`,
+                className: "num",
                 render: (r) => formatCount(r.byDeployment[i]?.errors),
             },
         ]),
     ];
     return (
-        <div className="panel" style={{ marginTop: "var(--ak-global--spacer--md)" }}>
+        <div className="activity">
             <h3>Busiest worker actors</h3>
-            {error && <div className="alert error">{error}</div>}
-            <div className="table-scroll">
-                <Table
-                    rows={data}
-                    rowKey={(r) => r.actor}
-                    empty="No tasks in this window."
-                    columns={columns}
-                />
-            </div>
+            <Alert>{error}</Alert>
+            <Table
+                rows={data}
+                rowKey={(r) => r.actor}
+                empty="No tasks in this window."
+                columns={columns}
+            />
         </div>
     );
 }

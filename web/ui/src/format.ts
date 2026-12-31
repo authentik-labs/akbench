@@ -205,8 +205,8 @@ export function topActors(lists: { actor: string; tasks: number }[][], limit: nu
 // color holds at least 3:1 against its own theme's surface, which a single
 // palette can't do for both a white and a near-black background.
 export const palettes = {
-    light: ["#0066cc", "#3e8635", "#a36a00", "#c9190b", "#6753ac", "#007a7b", "#c46100", "#4f7c00"],
-    dark: ["#2b9af3", "#5ba352", "#f0ab00", "#fe5142", "#a18fff", "#2fb5b6", "#ec7a08", "#8bc34a"],
+    light: ["#6a4fd0", "#c96a00", "#0a9396", "#a3195b", "#0066cc", "#a36a00", "#3e8635", "#8a8d90"],
+    dark: ["#8f7cf0", "#d9730d", "#1fb0b0", "#b8336e", "#2b9af3", "#f0ab00", "#5ba352", "#8a8d90"],
 };
 
 export function colorFor(index: number, dark = false): string {

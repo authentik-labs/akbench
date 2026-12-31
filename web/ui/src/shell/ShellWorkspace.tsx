@@ -1,5 +1,6 @@
 import { api, MANAGEMENT_CLUSTER, ShellContext } from "../api";
-import { Alert } from "../components/ui";
+import { Icon } from "../components/Icon";
+import { Alert, Empty } from "../components/ui";
 import { k8sNameInput } from "../github";
 import { useResource } from "../useResource";
 import { sanitizeNamespace, sanitizePrefill } from "./links";
@@ -45,6 +46,13 @@ function resolveContext(contexts: ShellContext[], params: URLSearchParams): stri
     }
     return undefined;
 }
+
+/** The badge color of a tab's connection state. */
+const STATUS_CLASS: Record<SessionStatus, string> = {
+    connecting: "neutral",
+    connected: "ok",
+    closed: "err",
+};
 
 export function ShellWorkspace({ visible }: { visible: boolean }) {
     const location = useLocation();
@@ -111,35 +119,37 @@ export function ShellWorkspace({ visible }: { visible: boolean }) {
     }, []);
 
     return (
-        <div className="shell-panes" style={{ display: visible ? "flex" : "none" }}>
+        <div className="shell-panes" hidden={!visible}>
             <div className="shell-bar">
                 <div className="shell-tabs">
                     {sessions.map((s) => (
-                        <span key={s.id} className="row" style={{ gap: 0 }}>
+                        <span
+                            key={s.id}
+                            className={s.id === activeID ? "shell-tab active" : "shell-tab"}
+                        >
                             <button
-                                className={`small ${s.id === activeID ? "active" : ""}`}
+                                aria-pressed={s.id === activeID}
                                 onClick={() => setActiveID(s.id)}
                                 title={s.namespace ? `${s.context} (${s.namespace})` : s.context}
                             >
-                                {s.status === "connected"
-                                    ? "●"
-                                    : s.status === "connecting"
-                                      ? "○"
-                                      : "✕"}{" "}
+                                <span className={`badge dot ${STATUS_CLASS[s.status]}`}>
+                                    <span className="visually-hidden">{s.status}</span>
+                                </span>
                                 {shortName(s.context)}
-                                {s.namespace && <span className="muted"> {s.namespace}</span>}
+                                {s.namespace && <span className="muted">{s.namespace}</span>}
                             </button>
                             <button
-                                className="small linkish"
+                                className="icon-button"
                                 title="Close (ends the shell)"
+                                aria-label={`Close shell on ${shortName(s.context)}`}
                                 onClick={() => close(s.id)}
                             >
-                                ×
+                                <Icon name="close" />
                             </button>
                         </span>
                     ))}
                 </div>
-                <span className="row" style={{ marginLeft: "auto" }}>
+                <span className="row push">
                     <select
                         value={picked}
                         onChange={(e) => setPicked(e.target.value)}
@@ -165,25 +175,26 @@ export function ShellWorkspace({ visible }: { visible: boolean }) {
                         size={20}
                     />
                     <button
-                        className="small primary"
+                        className="primary"
                         onClick={() => open(picked, sanitizeNamespace(pickedNamespace))}
                         disabled={
                             !contexts.data?.length ||
                             (pickedNamespace.trim() !== "" && !sanitizeNamespace(pickedNamespace))
                         }
                     >
+                        <Icon name="add" />
                         New shell
                     </button>
                 </span>
             </div>
             {(contexts.error || linkError) && (
-                <div style={{ padding: "8px 12px 0" }}>
+                <div className="shell-message">
                     <Alert>{linkError ?? contexts.error}</Alert>
                 </div>
             )}
             {sessions.length === 0 && !contexts.error && (
-                <div className="muted" style={{ padding: 16 }}>
-                    No shells open. Pick a context and start one.
+                <div className="shell-message">
+                    <Empty>No shells open. Pick a cluster and start one.</Empty>
                 </div>
             )}
             {sessions.map((s) => (

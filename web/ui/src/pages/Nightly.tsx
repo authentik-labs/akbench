@@ -1,13 +1,16 @@
 import { api } from "../api";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
 import { rangeChartOptions, useAvailableMetrics, useChartTheme } from "../components/MetricsChart";
+import { Badge } from "../components/Status";
 import { toast } from "../components/Toast";
 import {
+    ago,
     Alert,
     confirmAndRun,
     Empty,
     errorMessage,
     Field,
-    formatTimestamp,
     Loading,
     Page,
     Section,
@@ -34,7 +37,7 @@ import {
     type ChartDataset,
     type Plugin,
 } from "chart.js";
-import { useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { Line } from "react-chartjs-2";
 import { Link, useNavigate } from "react-router";
 
@@ -58,64 +61,66 @@ async function annotate(name: string, key: string, value: string) {
     });
 }
 
-/**
- * RunActions starts a run outside the schedule: the branch's newest build
- * right away, or a release (the baseline the reports compare against).
- */
-function RunActions({ nb }: { nb: NightlyBenchmark }) {
-    const name = nb.metadata.name;
+/** requested is whether a run outside the schedule is waiting to start. */
+function requested(nb: NightlyBenchmark): boolean {
     const pending = nb.metadata.annotations ?? {};
-    const [version, setVersion] = useState("");
+    return RUN_NOW in pending || RUN_RELEASE in pending;
+}
+
+function runNow(nb: NightlyBenchmark) {
+    return confirmAndRun(
+        {
+            message: `Start a run of ${nb.spec.branch ?? "main"}'s newest build now, outside the schedule? It runs for ${nb.spec.duration ?? "8h"} and, like any other, posts its report only if it regresses or fails.`,
+            confirmLabel: "Run now",
+        },
+        () => annotate(nb.metadata.name, RUN_NOW, ""),
+        undefined,
+        "Run requested",
+    );
+}
+
+/**
+ * ReleaseForm runs a release through the same test: the baseline the reports
+ * compare against.
+ */
+function ReleaseForm({ nb, onClose }: { nb: NightlyBenchmark; onClose: () => void }) {
+    const [version, setVersion] = useState<string>();
     const latest = useResource(() => fetchLatestRelease(), [], 0);
-    const release = version || latest.data || "";
-    if (RUN_NOW in pending || RUN_RELEASE in pending) {
-        return <p className="muted">Run requested, starts once none is active.</p>;
+    const release = version ?? latest.data ?? "";
+
+    async function submit(event: FormEvent) {
+        event.preventDefault();
+        await confirmAndRun(
+            {
+                message: `Run release ${release} through the same test? Later reports compare against it.`,
+                confirmLabel: "Run release",
+            },
+            () => annotate(nb.metadata.name, RUN_RELEASE, release),
+            onClose,
+            "Release run requested",
+        );
     }
+
     return (
-        <div className="row">
-            <button
-                type="button"
-                className="small"
-                onClick={() =>
-                    void confirmAndRun(
-                        {
-                            message: `Start a run of ${nb.spec.branch ?? "main"}'s newest build now, outside the schedule? It runs for ${nb.spec.duration ?? "8h"} and, like any other, posts its report only if it regresses or fails.`,
-                            confirmLabel: "Run now",
-                        },
-                        () => annotate(name, RUN_NOW, ""),
-                        undefined,
-                        "Run requested",
-                    )
-                }
-            >
-                Run now
-            </button>
-            <input
-                aria-label="Release version"
-                style={{ width: "9em" }}
-                value={release}
-                placeholder="2026.12.0"
-                onChange={(e) => setVersion(e.target.value)}
-            />
-            <button
-                type="button"
-                className="small"
-                disabled={!release}
-                onClick={() =>
-                    void confirmAndRun(
-                        {
-                            message: `Run release ${release} through the same test? Later reports compare against it.`,
-                            confirmLabel: "Run release",
-                        },
-                        () => annotate(name, RUN_RELEASE, release),
-                        undefined,
-                        "Release run requested",
-                    )
-                }
-            >
+        <form className="panel row inline-form" onSubmit={(e) => void submit(e)}>
+            <label className="row">
+                Release
+                <input
+                    required
+                    autoFocus
+                    size={12}
+                    value={release}
+                    placeholder="2026.12.0"
+                    onChange={(e) => setVersion(e.target.value.trim())}
+                />
+            </label>
+            <button type="submit" className="primary" disabled={!release}>
                 Run release
             </button>
-        </div>
+            <button type="button" onClick={onClose}>
+                Cancel
+            </button>
+        </form>
     );
 }
 
@@ -131,7 +136,7 @@ function releaseLines(releases: Release[], color: string): Plugin<"line"> {
             ctx.strokeStyle = color;
             ctx.fillStyle = color;
             ctx.setLineDash([4, 4]);
-            ctx.font = "11px sans-serif";
+            ctx.font = `12px ${getComputedStyle(chart.canvas).fontFamily}`;
             for (const r of releases) {
                 const x = scales.x.getPixelForValue(Date.parse(r.publishedAt) / 1000);
                 if (x < chartArea.left || x > chartArea.right) {
@@ -141,7 +146,7 @@ function releaseLines(releases: Release[], color: string): Plugin<"line"> {
                 ctx.moveTo(x, chartArea.top);
                 ctx.lineTo(x, chartArea.bottom);
                 ctx.stroke();
-                ctx.fillText(r.version, x + 3, chartArea.top + 10);
+                ctx.fillText(r.version, x + 4, chartArea.top + 12);
             }
             ctx.restore();
         },
@@ -250,10 +255,16 @@ function HistoryChart({
         point: { radius: 3, hoverRadius: 5 },
         line: { tension: 0, borderWidth: 2 },
     };
+    // Release runs are diamonds, so the legend has to show the point style.
+    if (options.plugins?.legend) {
+        options.plugins.legend.labels = { ...options.plugins.legend.labels, usePointStyle: true };
+    }
     const plugins = useMemo(() => [releaseLines(releases, theme.muted)], [releases, theme.muted]);
     return (
-        <div style={{ height: 320 }}>
-            <Line data={{ datasets }} options={options} plugins={plugins} />
+        <div className="panel">
+            <div style={{ height: 320 }}>
+                <Line data={{ datasets }} options={options} plugins={plugins} />
+            </div>
         </div>
     );
 }
@@ -293,6 +304,8 @@ function NightlySection({ nb, releases }: { nb: NightlyBenchmark; releases: Rele
     const metric = metrics.find((m) => m.value === selected) ?? metrics[0];
     const active = nb.status?.active;
     const format = (v: number | undefined) => formatMetricValue(v, metric.unit);
+    const [releaseOpen, setReleaseOpen] = useState(false);
+    const waiting = requested(nb);
 
     return (
         <Section
@@ -301,26 +314,43 @@ function NightlySection({ nb, releases }: { nb: NightlyBenchmark; releases: Rele
             loading={results.loading}
             description={`${nb.spec.branch ?? "main"} at ${nb.spec.startTime ?? "22:00"} ${nb.spec.timeZone ?? "UTC"}, ${nb.spec.duration ?? "8h"} each`}
             actions={
-                <select
-                    aria-label="Metric"
-                    value={metric.value}
-                    onChange={(e) => setSelected(e.target.value)}
-                >
-                    {metrics.map((m) => (
-                        <option key={m.value} value={m.value}>
-                            {m.label}
-                        </option>
-                    ))}
-                </select>
+                <>
+                    <select
+                        aria-label="Metric"
+                        value={metric.value}
+                        onChange={(e) => setSelected(e.target.value)}
+                    >
+                        {metrics.map((m) => (
+                            <option key={m.value} value={m.value}>
+                                {m.label}
+                            </option>
+                        ))}
+                    </select>
+                    {!waiting && (
+                        <>
+                            <button onClick={() => void runNow(nb)}>Run now</button>
+                            <Menu label={`More actions for ${nb.metadata.name}`}>
+                                <button onClick={() => setReleaseOpen(true)}>Run a release…</button>
+                            </Menu>
+                        </>
+                    )}
+                </>
             }
         >
-            {results.error && <Alert>{results.error}</Alert>}
-            <RunActions nb={nb} />
+            <Alert>{results.error}</Alert>
+            {waiting && (
+                <Alert kind="info">Run requested. It starts once no other run is active.</Alert>
+            )}
+            {releaseOpen && !waiting && (
+                <ReleaseForm nb={nb} onClose={() => setReleaseOpen(false)} />
+            )}
             {active && (
-                <p>
-                    Running <Link to={`/testcases/${active.testCase}`}>{active.testCase}</Link> (
-                    {active.release ?? shortTag(active.tag)}) since{" "}
-                    {formatTimestamp(active.scheduledAt)}
+                <p className="row">
+                    <Badge value="Running" />
+                    <Link to={`/testcases/${active.testCase}`}>{active.testCase}</Link>
+                    <span className="muted">
+                        {active.release ?? shortTag(active.tag)} · started {ago(active.scheduledAt)}
+                    </span>
                 </p>
             )}
             {history.length === 0 ? (
@@ -333,7 +363,7 @@ function NightlySection({ nb, releases }: { nb: NightlyBenchmark; releases: Rele
                         rowKey={(r) => r.testCase + r.scheduledAt}
                         empty="No finished runs yet."
                         columns={[
-                            { label: "Started", render: (r) => formatTimestamp(r.scheduledAt) },
+                            { label: "Started", render: (r) => ago(r.scheduledAt) },
                             {
                                 label: "Build",
                                 render: (r) =>
@@ -351,6 +381,7 @@ function NightlySection({ nb, releases }: { nb: NightlyBenchmark; releases: Rele
                                     )),
                             },
                             ...templatesOf(history).map((template) => ({
+                                className: "num",
                                 label: metric.resource
                                     ? `${template}: ${metric.label} min / avg / max`
                                     : `${template}: ${metric.label}`,
@@ -361,7 +392,17 @@ function NightlySection({ nb, releases }: { nb: NightlyBenchmark; releases: Rele
                                         : format(stat.avg);
                                 },
                             })),
-                            { label: "Error", render: (r) => r.error ?? "" },
+                            ...(history.slice(-14).some((r) => r.error)
+                                ? [
+                                      {
+                                          label: "Error",
+                                          render: (r: NightlyRun) =>
+                                              r.error && (
+                                                  <span className="error-text">{r.error}</span>
+                                              ),
+                                      },
+                                  ]
+                                : []),
                         ]}
                     />
                 </>
@@ -378,9 +419,10 @@ export function NightlyPage() {
     return (
         <Page
             title="Nightly"
-            subtitle="Each night's burn of the newest build, over time. Dashed lines are authentik releases."
+            subtitle="Each night's burn of the newest build. Dashed lines mark releases."
             actions={
                 <Link className="button primary" to="/nightly/new">
+                    <Icon name="add" />
                     New nightly benchmark
                 </Link>
             }
