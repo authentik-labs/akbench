@@ -161,7 +161,7 @@ func ClusterAutoscalerHelmRelease(wc *benchv1alpha1.WorkloadCluster, values *api
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   clusterAutoscalerChartName,
 					Version: clusterAutoscalerChart.Version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      ClusterAutoscalerHelmRepositoryName,
 						Namespace: wc.Namespace,

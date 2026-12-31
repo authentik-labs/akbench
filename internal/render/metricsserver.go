@@ -90,7 +90,7 @@ func MetricsServerHelmRelease(wc *benchv1alpha1.WorkloadCluster, values *apiexte
 				Spec: helmv2.HelmChartTemplateSpec{
 					Chart:   metricsServerChartName,
 					Version: metricsServerChart.Version,
-					SourceRef: helmv2.CrossNamespaceObjectReference{
+					SourceRef: &helmv2.CrossNamespaceObjectReference{
 						Kind:      sourcev1.HelmRepositoryKind,
 						Name:      MetricsServerHelmRepositoryName,
 						Namespace: wc.Namespace,
