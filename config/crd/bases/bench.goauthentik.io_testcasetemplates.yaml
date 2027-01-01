@@ -181,6 +181,7 @@ spec:
                 - Ready
                 - Failed
                 - Archived
+                - Completed
                 type: string
             type: object
         required:
